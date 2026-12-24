@@ -18,7 +18,7 @@ from meridian.compiler.models import (
 )
 from meridian.compiler.names import exit_places, host_remark
 from meridian.compiler.self_steal import SelfStealDecoy
-from meridian.core.topology import SetupIntent, path_fingerprints
+from meridian.core.topology import DEFAULT_TLS_FINGERPRINT, SetupIntent, path_fingerprints
 
 
 @dataclass(frozen=True)
@@ -191,7 +191,13 @@ def compile_relays(
         first_hop_id = hop_ids[0]
         own = camouflage.get(relay.id)
         inbound_id = own.inbound_id if own else inbound_by_path[(exit_.id, path.id)]
-        for index, fingerprint in enumerate(path_fingerprints(path.protocol, path.fingerprint)):
+        fingerprints = (
+            [DEFAULT_TLS_FINGERPRINT] if relay.gateway_ref else path_fingerprints(path.protocol, path.fingerprint)
+        )
+        place = "Smart routing" if relay.gateway_ref else places[exit_.id]
+        if relay.gateway_ref and len(intent.routing_gateways) > 1:
+            place = f"{exit_.id} · {place}"
+        for index, fingerprint in enumerate(fingerprints):
             host_id = f"host:{relay.id}:{path.id}" + ("" if index == 0 else f":{fingerprint}")
             host_ids.append(
                 builder.add(
@@ -199,7 +205,7 @@ def compile_relays(
                     HostPayload(
                         owner_ref=relay.id,
                         remark=host_remark(
-                            path.protocol, fingerprint=fingerprint, place=places[exit_.id], via=relay.id
+                            path.protocol, fingerprint=fingerprint, place=place, via=relay.id
                         ),
                         node_ref=runtime_by_exit[exit_.id],
                         inbound_ref=inbound_id,

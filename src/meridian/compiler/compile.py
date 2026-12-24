@@ -339,11 +339,15 @@ def compile_topology(
         stream_fallbacks=stream_fallbacks,
         direct_host_ids=direct_host_ids,
     )
+    runtime_by_workload = {
+        **runtime_by_exit,
+        **{gateway.id: f"node:{gateway.id}" for gateway in intent.routing_gateways},
+    }
     relay_ingress = register_relay_ingress(
         builder=builder,
         ports=ports,
         intent=intent,
-        runtime_by_exit=runtime_by_exit,
+        runtime_by_exit=runtime_by_workload,
         inbound_by_path=inbound_by_path,
         allocated_path_ports=allocated_path_ports,
         stream_routes=stream_routes,
@@ -365,7 +369,7 @@ def compile_topology(
     relay_host_ids = compile_relays(
         builder=builder,
         intent=intent,
-        runtime_by_exit=runtime_by_exit,
+        runtime_by_exit=runtime_by_workload,
         inbound_by_path=inbound_by_path,
         stream_ids=stream_ids,
         relay_ingress=relay_ingress,

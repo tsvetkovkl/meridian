@@ -85,6 +85,8 @@ flowchart LR
 
 A relay forwards raw TCP from a domestic IP to the exit's Reality listener. Encryption is end to end between client and exit; the relay never sees plaintext. Relays carry Reality only. `meridian setup` can also build multi-hop relay chains and routing gateways that pick an exit (or a health-checked pool of exits) by rule, or send matching traffic directly from the gateway.
 
+For a reviewed relay-to-gateway chain, set `gateway_ref` on the relay in the fleet topology. Keep `exit_ref` and `protocol_path_ref` on the exit that owns the gateway's Reality blueprint, and omit `reality_sni` to inherit it. The gateway terminates client encryption, applies its routing rules, and exposes the same authentication identity through both its direct and relayed endpoints. This configuration is experimental; the relay-add command and setup wizard do not yet create it.
+
 ### Control service and agents
 
 ```mermaid

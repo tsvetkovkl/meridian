@@ -1584,6 +1584,13 @@
           "title": "Exit Ref",
           "type": "string"
         },
+        "gateway_ref": {
+          "default": "",
+          "maxLength": 48,
+          "pattern": "^$|^[a-z0-9][a-z0-9_-]*$",
+          "title": "Gateway Ref",
+          "type": "string"
+        },
         "hop_server_refs": {
           "items": {
             "maxLength": 120,

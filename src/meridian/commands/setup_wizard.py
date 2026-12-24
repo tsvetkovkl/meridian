@@ -621,7 +621,7 @@ class SetupWizard:
                 )
         for relay in intent.transparent_relays:
             hops = " → ".join(server(ref) for ref in relay.hop_server_refs)
-            row(t("review.relay"), f"{hops} → {relay.exit_ref}")
+            row(t("review.relay"), f"{hops} → {relay.gateway_ref or relay.exit_ref}")
         for gateway in intent.routing_gateways:
             row(t("review.gateway"), server(gateway.server_ref))
             for values, target in _gateway_rules(intent, gateway.id):

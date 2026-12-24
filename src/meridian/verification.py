@@ -381,8 +381,10 @@ def _v4_context(
     plan = compile_topology(intent)
     workload_servers = {exit_.id: exit_.server_ref for exit_ in intent.exits}
     workload_servers.update({gateway.id: gateway.server_ref for gateway in intent.routing_gateways})
-    target_exit_ids = {exit_.id for exit_ in intent.exits if exit_.server_ref in matching_refs}
-    relay_exit_by_id = {relay.id: relay.exit_ref for relay in intent.transparent_relays}
+    target_workload_ids = {
+        workload_ref for workload_ref, server_ref in workload_servers.items() if server_ref in matching_refs
+    }
+    relay_target_by_id = {relay.id: relay.gateway_ref or relay.exit_ref for relay in intent.transparent_relays}
 
     roles: set[str] = set()
     if intent.control.server_ref in matching_refs:
@@ -460,7 +462,7 @@ def _v4_context(
         endpoint_ip = addresses.get(payload.address_server_ref, "")
         endpoint = canonical_endpoint_address(payload.address or endpoint_ip)
         owner_is_related = (
-            payload.owner_ref in target_exit_ids or relay_exit_by_id.get(payload.owner_ref) in target_exit_ids
+            payload.owner_ref in target_workload_ids or relay_target_by_id.get(payload.owner_ref) in target_workload_ids
         )
         # The control service publishes only the visible primary entries (`compiler/meridian_backend.py`).
         is_public = isinstance(payload, ClientEndpointPayload) or (payload.advertised and not payload.is_hidden)
@@ -573,6 +575,9 @@ def _v4_expected_egress_ip(
                 candidates.add(exit_.egress_address or addresses.get(exit_.server_ref, ""))
     for relay in intent.transparent_relays:
         if not relay.hop_server_refs or relay.hop_server_refs[0] not in matching_refs:
+            continue
+        if relay.gateway_ref:
+            unknown = True
             continue
         exit_ = exits[relay.exit_ref]
         if exit_.warp:

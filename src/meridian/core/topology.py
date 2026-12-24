@@ -212,6 +212,7 @@ class TransparentRelayIntent(CoreModel):
     id: TopologyIdValue
     hop_server_refs: list[ServerReferenceValue] = Field(min_length=1)
     exit_ref: TopologyIdValue
+    gateway_ref: OptionalTopologyIdValue = Field(default="", exclude_if=lambda value: not value)
     protocol_path_ref: TopologyIdValue
     listen_port: PortValue = 443
     reality_sni: OptionalHostnameValue = ""
@@ -402,7 +403,9 @@ class SetupIntent(CoreModel):
             )
         )
 
-    def relay_destination(self, relay: TransparentRelayIntent) -> tuple[ExitIntent, ProtocolPathIntent]:
+    def relay_destination(
+        self, relay: TransparentRelayIntent
+    ) -> tuple[ExitIntent | RoutingGatewayIntent, ProtocolPathIntent]:
         """Resolve the terminal workload and public protocol path for one relay."""
         relay_exit = next((exit_ for exit_ in self.exits if exit_.id == relay.exit_ref), None)
         if relay_exit is None:
@@ -412,6 +415,15 @@ class SetupIntent(CoreModel):
             raise ValueError(
                 f"Relay {relay.id} references unknown path {relay.protocol_path_ref!r} on exit {relay.exit_ref}."
             )
+        if relay.gateway_ref:
+            gateway = next((item for item in self.routing_gateways if item.id == relay.gateway_ref), None)
+            if gateway is None:
+                raise ValueError(f"Relay {relay.id} references unknown routing gateway {relay.gateway_ref!r}.")
+            if gateway.bridge_path_ref != relay_path.id or relay_path.protocol != "reality":
+                raise ValueError(f"Relay {relay.id} must use its routing gateway's Reality path blueprint.")
+            if relay.reality_sni:
+                raise ValueError(f"Relay {relay.id} must inherit its routing gateway's Reality SNI.")
+            return gateway, relay_path
         return relay_exit, relay_path
 
     def gateway_routes(self, gateway_ref: str) -> list[OrderedRouteIntent]:
@@ -503,6 +515,8 @@ class SetupIntent(CoreModel):
             if relay.reality_sni and relay_path.protocol != "reality":
                 raise ValueError("A custom relay Reality SNI can only target a Reality path.")
             if relay_exit.server_ref in relay.hop_server_refs:
+                if relay.gateway_ref:
+                    raise ValueError(f"Relay {relay.id} cannot include its routing gateway as a Realm hop.")
                 raise ValueError(f"Relay {relay.id} cannot include its exit server as a Realm hop.")
 
         priorities: set[int] = set()

@@ -13,6 +13,7 @@ from meridian.core.inputs import (
     OptionalCountryCodeValue,
     OptionalEgressAddressValue,
     OptionalHostnameValue,
+    OptionalTopologyIdValue,
     PortValue,
     ServerReferenceValue,
     TopologyIdValue,
@@ -71,6 +72,7 @@ class SetupRelayRole(CoreModel):
     id: TopologyIdValue
     hop_server_refs: list[ServerReferenceValue] = Field(min_length=1)
     exit_ref: TopologyIdValue
+    gateway_ref: OptionalTopologyIdValue = Field(default="", exclude_if=lambda value: not value)
     protocol_path_ref: TopologyIdValue
     listen_port: PortValue = 443
     reality_sni: OptionalHostnameValue = ""
@@ -111,9 +113,18 @@ class SetupRoleSelection(CoreModel):
         if len(ids) != len(set(ids)):
             raise ValueError("Each setup role needs a unique workload ID.")
         exit_ids = {exit_.id for exit_ in self.exits}
+        gateways = {gateway.id: gateway for gateway in self.routing_gateways}
         for relay in self.transparent_relays:
             if relay.exit_ref not in exit_ids:
                 raise ValueError(f"Relay {relay.id} references unknown exit {relay.exit_ref!r}.")
+            if relay.gateway_ref:
+                gateway = gateways.get(relay.gateway_ref)
+                if gateway is None:
+                    raise ValueError(f"Relay {relay.id} references unknown routing gateway {relay.gateway_ref!r}.")
+                if relay.protocol_path_ref != gateway.bridge_path_ref:
+                    raise ValueError(f"Relay {relay.id} must use its routing gateway's Reality path blueprint.")
+                if relay.reality_sni:
+                    raise ValueError(f"Relay {relay.id} must inherit its routing gateway's Reality SNI.")
         return self
 
 
@@ -227,6 +238,7 @@ class SetupDraft(CoreModel):
                     id=relay.id,
                     hop_server_refs=relay.hop_server_refs,
                     exit_ref=relay.exit_ref,
+                    gateway_ref=relay.gateway_ref,
                     protocol_path_ref=relay.protocol_path_ref,
                     listen_port=relay.listen_port,
                     reality_sni=relay.reality_sni,
@@ -367,6 +379,7 @@ class SetupDraft(CoreModel):
                 id=relay.id,
                 hop_server_refs=relay.hop_server_refs,
                 exit_ref=relay.exit_ref,
+                gateway_ref=relay.gateway_ref,
                 protocol_path_ref=relay.protocol_path_ref,
                 listen_port=relay.listen_port,
                 reality_sni=relay.reality_sni,

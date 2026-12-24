@@ -4,6 +4,12 @@ All notable changes to Meridian are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Added
+
+- Experimental reviewed relay-to-routing-gateway topology via `gateway_ref`, sharing the gateway's Reality inbound and restricting its relay ingress to the last hop. The setup wizard and relay-add command do not yet create this topology.
+
 ## [4.0.4] - 2026-12-22
 
 ### Fixed

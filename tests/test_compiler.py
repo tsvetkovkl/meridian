@@ -1258,3 +1258,74 @@ def test_relay_destination_keeps_exit_and_protocol_path_identity() -> None:
         document["transparent_relays"][0][field] = value
         with pytest.raises(ValidationError, match=message):
             SetupIntent.model_validate(document)
+
+
+def test_gateway_targeted_relay_publishes_the_gateway_inbound_not_exit() -> None:
+    document = _intent().model_dump()
+    document["control"]["backend"] = "meridian"
+    document["transparent_relays"][0].update(gateway_ref="gateway-a", reality_sni="")
+    document["routes"][0].update(action="direct", target_ref="")
+    document["access_profiles"] = [{"id": "smart-only", "grants": ["gateway:gateway-a"]}]
+    intent = SetupIntent.model_validate(document)
+
+    from meridian.compiler import compile_topology
+    from meridian.compiler.models import ClientEndpointPayload, NodeWorkloadPayload, ServiceSettingsPayload
+    from meridian.core.setup import SetupDraft
+
+    # Editing through the resumable setup workflow must retain the new target.
+    assert SetupDraft.from_intent(intent).to_intent() == intent
+    resources = {resource.logical_id: resource.payload for resource in compile_topology(intent).resources}
+    last_hop = resources["realm:relay-a:1"]
+    assert isinstance(last_hop, RealmHopPayload)
+    assert last_hop.target_server_ref == "srv-gateway"
+    assert last_hop.target_port != 443
+
+    ingress = next(
+        payload
+        for payload in resources.values()
+        if isinstance(payload, NginxArtifactPayload)
+        and payload.server_ref == "srv-gateway"
+        and payload.listener_port == last_hop.target_port
+    )
+    assert len(ingress.routes) == 1
+    assert ingress.routes[0].server_names == ["www.microsoft.com"]
+    assert ingress.fallback_server_name == "www.microsoft.com"
+
+    firewall = next(
+        payload
+        for payload in resources.values()
+        if isinstance(payload, FirewallRulePayload)
+        and payload.server_ref == "srv-gateway"
+        and payload.port == last_hop.target_port
+    )
+    assert firewall.source_server_refs == ["srv-relay-core"]
+    endpoint = resources["endpoint:relay-a:reality-a"]
+    assert isinstance(endpoint, ClientEndpointPayload)
+    assert endpoint.workload_ref == "gateway-a"
+    assert endpoint.inbound_ref == "inbound:gateway-a:reality-a"
+    assert endpoint.address_server_ref == "srv-relay-edge"
+    gateway = resources["workload:gateway-a"]
+    assert isinstance(gateway, NodeWorkloadPayload)
+    assert gateway.profile.routing_rules[0].target_tag == "direct"
+    assert gateway.profile.routing_rules[0].match_values == ["RU"]
+    assert gateway.profile.routing_rules[-1].target_type == "balancer"
+    assert {edge.target_workload_ref for edge in gateway.profile.service_outbounds} == {"exit-a", "exit-b"}
+    settings = next(payload for payload in resources.values() if isinstance(payload, ServiceSettingsPayload))
+    assert settings.access_profiles["smart-only"] == [endpoint.inbound_ref]
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"gateway_ref": "missing"}, "unknown routing gateway"),
+        ({"protocol_path_ref": "xhttp-a"}, "Reality path blueprint"),
+        ({"hop_server_refs": ["srv-gateway"]}, "cannot include its routing gateway"),
+        ({"reality_sni": "other.example.com"}, "must inherit"),
+    ],
+)
+def test_gateway_relay_refuses_invalid_topology(changes: dict[str, object], message: str) -> None:
+    document = _intent().model_dump()
+    document["transparent_relays"][0].update(gateway_ref="gateway-a", reality_sni="")
+    document["transparent_relays"][0].update(changes)
+    with pytest.raises(ValidationError, match=message):
+        SetupIntent.model_validate(document)

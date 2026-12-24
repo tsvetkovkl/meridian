@@ -104,12 +104,8 @@ def relay_hop_targets(
 
 def _camouflage_sni(intent: SetupIntent, relay: TransparentRelayIntent) -> str:
     """The Reality name clients send through this chain (the compiler's Host SNI)."""
-    for exit_ in intent.exits:
-        if exit_.id == relay.exit_ref:
-            for path in exit_.paths:
-                if path.id == relay.protocol_path_ref and path.protocol == "reality":
-                    return relay.reality_sni or path.reality_sni
-    return ""
+    _, path = intent.relay_destination(relay)
+    return (relay.reality_sni or path.reality_sni) if path.protocol == "reality" else ""
 
 
 def _entry(registry: ServerRegistry, server_ref: str) -> ServerEntry:

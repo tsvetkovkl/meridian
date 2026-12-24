@@ -156,6 +156,7 @@ def run_deploy(
             relay
             for relay in relays_on_server
             if relay.hop_server_refs == [entry.id]
+            and not relay.gateway_ref
             and relay.exit_ref == exit_ref
             and relay.listen_port == request.listen_port
         ),
@@ -185,7 +186,11 @@ def run_deploy(
                 hint_type="user",
             )
         same_exit = next(
-            (relay for relay in relays_on_server if relay.hop_server_refs == [entry.id] and relay.exit_ref == exit_ref),
+            (
+                relay
+                for relay in relays_on_server
+                if relay.hop_server_refs == [entry.id] and not relay.gateway_ref and relay.exit_ref == exit_ref
+            ),
             None,
         )
         if same_exit is not None:

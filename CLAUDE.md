@@ -19,7 +19,7 @@ Also see [AGENTS.md](AGENTS.md) for cross-tool discovery rules.
 - **CLI:** a Python package on PyPI (`meridian-vpn`) over a growing meridian-core contract layer.
 - **Server stack:** nginx (stream SNI routing, HTTP TLS, reverse proxy), acme.sh, Xray (VLESS+Reality, XHTTP, Hysteria2 over UDP), Meridian's control service, and its node agent, all pinned; no Docker.
 - **Domain mode:** XHTTP moves onto the domain and WSS is added, both able to ride Cloudflare's CDN.
-- **Roles:** relays are L4 TCP forwarders (Realm); one server can hold several roles, such as relay and exit.
+- **Roles:** relays are L4 TCP forwarders (Realm); one server can hold several roles, such as relay and exit. Reviewed relay topology can target a gateway's existing Reality inbound as an experimental configuration.
 - **Contexts:** one machine keeps several fleets (`meridian context`); the home is the `default` one, others live in `contexts/NAME/`, and the SSH key is shared.
 - **Plan and apply:** every fleet is a reviewed `topology_intent` in `cluster.yml`; `meridian plan` / `apply` compile it and reconcile resource drivers.
 - **Access profiles:** topology owns named grants to stable inbounds; the service owns membership, and one eligibility rule serves node users, subscriptions, links, pages, and reviews. The built-in default grants the whole fleet.
