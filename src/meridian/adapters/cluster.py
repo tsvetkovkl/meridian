@@ -226,11 +226,9 @@ def _v4_relays(
     intent = cluster.topology_intent
     if intent is None:
         return []
-    exits = {exit_.id: exit_ for exit_ in intent.exits}
     relays: list[TopologyRelay] = []
     for relay in intent.transparent_relays:
-        exit_ = exits[relay.exit_ref]
-        path = next(path for path in exit_.paths if path.id == relay.protocol_path_ref)
+        exit_, path = intent.relay_destination(relay)
         first_hop = servers[relay.hop_server_refs[0]]
         exit_server = servers[exit_.server_ref]
         workload = _active_workload(cluster, exit_.id)

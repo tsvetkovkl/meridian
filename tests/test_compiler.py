@@ -1237,3 +1237,24 @@ def test_route_presets_name_lists_the_pinned_geodata_has() -> None:
 
     for values in ROUTE_PRESETS.values():
         assert {value.removeprefix("geosite:") for value in values} <= GEOSITE_LISTS
+
+
+def test_relay_destination_keeps_exit_and_protocol_path_identity() -> None:
+    intent = _intent()
+    relay = intent.transparent_relays[0]
+    workload, path = intent.relay_destination(relay)
+
+    assert workload.id == relay.exit_ref
+    assert workload.server_ref == "srv-exit-a"
+    assert path.id == relay.protocol_path_ref
+    assert path.protocol == "reality"
+
+    # The setup contract must still reject dangling refs before compilation.
+    for field, value, message in (
+        ("exit_ref", "missing-exit", "unknown exit"),
+        ("protocol_path_ref", "missing-path", "unknown path"),
+    ):
+        document = intent.model_dump()
+        document["transparent_relays"][0][field] = value
+        with pytest.raises(ValidationError, match=message):
+            SetupIntent.model_validate(document)

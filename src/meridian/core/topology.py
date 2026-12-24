@@ -402,6 +402,18 @@ class SetupIntent(CoreModel):
             )
         )
 
+    def relay_destination(self, relay: TransparentRelayIntent) -> tuple[ExitIntent, ProtocolPathIntent]:
+        """Resolve the terminal workload and public protocol path for one relay."""
+        relay_exit = next((exit_ for exit_ in self.exits if exit_.id == relay.exit_ref), None)
+        if relay_exit is None:
+            raise ValueError(f"Relay {relay.id} references unknown exit {relay.exit_ref!r}.")
+        relay_path = next((path for path in relay_exit.paths if path.id == relay.protocol_path_ref), None)
+        if relay_path is None:
+            raise ValueError(
+                f"Relay {relay.id} references unknown path {relay.protocol_path_ref!r} on exit {relay.exit_ref}."
+            )
+        return relay_exit, relay_path
+
     def gateway_routes(self, gateway_ref: str) -> list[OrderedRouteIntent]:
         """The enabled rules one routing gateway applies, in first-match order."""
         return sorted(
@@ -485,17 +497,7 @@ class SetupIntent(CoreModel):
                 raise ValueError("Routing gateways currently require a Reality entry path.")
 
         for relay in self.transparent_relays:
-            relay_exit = exits.get(relay.exit_ref)
-            if relay_exit is None:
-                raise ValueError(f"Relay {relay.id} references unknown exit {relay.exit_ref!r}.")
-            relay_path = next(
-                (candidate for candidate in relay_exit.paths if candidate.id == relay.protocol_path_ref),
-                None,
-            )
-            if relay_path is None:
-                raise ValueError(
-                    f"Relay {relay.id} references unknown path {relay.protocol_path_ref!r} on exit {relay.exit_ref}."
-                )
+            relay_exit, relay_path = self.relay_destination(relay)
             if relay_path.protocol == "hysteria2":
                 raise ValueError("Transparent Realm chains cannot relay Hysteria2 or other UDP paths.")
             if relay.reality_sni and relay_path.protocol != "reality":

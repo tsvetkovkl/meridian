@@ -1,6 +1,7 @@
 # core — Transport-neutral Meridian contracts
 ## Design decisions
 - Core never imports CLI globals, Typer, Rich, commands, console or config. Requests and results use immutable, strict Pydantic contracts.
+- `SetupIntent.relay_destination()` resolves a relay's terminal workload and protocol path for validation, compilation and inventory.
 - `topology.py` owns finite reviewed roles, paths, routes and delivery. `AccessIntent` retains only the legacy squad label; people never enter compiler input.
 - `people_creation.py` owns shared service requests; `people_seeds.py` owns exact legacy seeds and pending/committed adoption. Setup drafts keep people outside topology and validate initial profiles against delivery defaults.
 - Usernames identify service accounts; live display names are public fields. Exact username wins before folded username/display-name matching; ambiguity refuses.

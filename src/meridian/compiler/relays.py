@@ -37,12 +37,10 @@ def plan_relay_camouflage(intent: SetupIntent, ports: PortAllocator) -> dict[str
     exit's own inbound answered with the exit's certificate. Relays sharing an exit path
     and SNI share one inbound.
     """
-    exits = {exit_.id: exit_ for exit_ in intent.exits}
     by_name: dict[tuple[str, str, str], RelayCamouflage] = {}
     result: dict[str, RelayCamouflage] = {}
     for relay in sorted(intent.transparent_relays, key=lambda item: item.id):
-        exit_ = exits[relay.exit_ref]
-        path = next(path for path in exit_.paths if path.id == relay.protocol_path_ref)
+        exit_, path = intent.relay_destination(relay)
         if path.protocol != "reality" or not relay.reality_sni or relay.reality_sni == path.reality_sni:
             continue
         key = (exit_.id, path.id, relay.reality_sni)
@@ -91,11 +89,9 @@ def register_relay_ingress(
     and see the exit's own certificate. The dedicated listener routes only the
     relay's Reality name and sends everything else to the camouflage site.
     """
-    exits = {exit_.id: exit_ for exit_ in intent.exits}
     ingress: dict[str, int] = {}
     for relay in sorted(intent.transparent_relays, key=lambda item: item.id):
-        exit_ = exits[relay.exit_ref]
-        path = next(path for path in exit_.paths if path.id == relay.protocol_path_ref)
+        exit_, path = intent.relay_destination(relay)
         if path.protocol != "reality":
             continue  # non-Reality relay paths are rejected in _compile_relays
         port = ports.auxiliary_tcp(exit_.server_ref, f"relay-ingress:{relay.id}", base=50000, size=9999)
@@ -138,13 +134,11 @@ def compile_relays(
     relay_ingress: dict[str, int],
     camouflage: dict[str, RelayCamouflage],
 ) -> list[str]:
-    exits = {exit_.id: exit_ for exit_ in intent.exits}
     places = exit_places([(exit_.id, exit_.region, exit_.display_name) for exit_ in intent.exits])
     host_ids: list[str] = []
     relay_listeners: set[tuple[str, int]] = set()
     for relay in sorted(intent.transparent_relays, key=lambda item: item.id):
-        exit_ = exits[relay.exit_ref]
-        path = next(path for path in exit_.paths if path.id == relay.protocol_path_ref)
+        exit_, path = intent.relay_destination(relay)
         if path.protocol == "hysteria2":
             raise TopologyCompileError(f"Relay {relay.id} cannot forward UDP Hysteria2.")
         downstream_ref = exit_.server_ref
