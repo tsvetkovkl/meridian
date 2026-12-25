@@ -231,6 +231,7 @@ class RoutingGatewayIntent(CoreModel):
     id: TopologyIdValue
     server_ref: ServerReferenceValue
     bridge_path_ref: TopologyIdValue
+    relay_only: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
 
 
 class EgressPoolIntent(CoreModel):
@@ -501,7 +502,12 @@ class SetupIntent(CoreModel):
         for exit_ in self.exits:
             for path in exit_.paths:
                 paths_by_id.setdefault(path.id, []).append(path)
+        relay_targets = {relay.gateway_ref for relay in self.transparent_relays if relay.gateway_ref}
         for gateway in self.routing_gateways:
+            if gateway.relay_only and gateway.id not in relay_targets:
+                raise ValueError(f"Relay-only gateway {gateway.id} requires at least one relay targeting it.")
+            if gateway.relay_only and not self.harden:
+                raise ValueError(f"Relay-only gateway {gateway.id} requires server hardening.")
             matches = paths_by_id.get(gateway.bridge_path_ref, [])
             if len(matches) != 1:
                 raise ValueError(f"Gateway {gateway.id} must reference one globally unique protocol path blueprint.")

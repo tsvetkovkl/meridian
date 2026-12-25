@@ -87,6 +87,8 @@ flowchart LR
 
 若要配置实验性的单跳中继到网关链路，请使用 `meridian relay add RELAY --gateway GATEWAY`。Meridian 选择网关的 Reality 模板并继承 SNI。网关终止客户端加密并应用路由规则。直连与中继共享身份验证标识，直连入口仍公开可用。安装向导目前不会创建此配置。
 
+在经过审核的集群文档（`meridian fleet export` / `meridian fleet import`）中设置路由网关的 `relay_only: true`，即可删除直接 VPN 入口和公开 Reality 路由。至少一个中继必须指向该网关，且服务器加固必须启用。控制服务公开 HTTPS、出口入口和 SSH 策略不变；这不是完整的服务器隔离。请使用经过审核的集群导入而非交互式安装向导修改这些角色。
+
 ### 控制服务与 agent
 
 ```mermaid

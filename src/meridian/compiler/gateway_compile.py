@@ -100,6 +100,7 @@ def compile_routing_gateways(
             workload_ref=gateway.id,
             protocol="reality",
             tag=f"meridian-{gateway.id}-reality",
+            listen_address="127.0.0.1" if gateway.relay_only else "",
             listen_port=listen_port,
             public_port=entry_path.public_port,
             reality_sni=entry_path.reality_sni,
@@ -162,24 +163,26 @@ def compile_routing_gateways(
         )
         inbound_by_path[(gateway.id, entry_path.id)] = inbound_id
         allocated_path_ports[(gateway.id, entry_path.id)] = listen_port
-        _compile_reality_endpoint(
-            builder=builder,
-            gateway_ref=gateway.id,
-            remark=" · ".join(
-                part for part in (gateway.id if len(intent.routing_gateways) > 1 else "", "Smart routing") if part
-            ),
-            server_ref=gateway.server_ref,
-            public_port=entry_path.public_port,
-            reality_sni=entry_path.reality_sni,
-            listen_port=listen_port,
-            runtime_id=runtime_id,
-            inbound_id=inbound_id,
-            stream_routes=stream_routes,
-            stream_dependencies=stream_dependencies,
-            stream_targets=stream_targets,
-            stream_fallbacks=stream_fallbacks,
-            direct_host_ids=direct_host_ids,
-        )
+        # A relay-only gateway has no public VPN route or subscription endpoint.
+        if not gateway.relay_only:
+            _compile_reality_endpoint(
+                builder=builder,
+                gateway_ref=gateway.id,
+                remark=" · ".join(
+                    part for part in (gateway.id if len(intent.routing_gateways) > 1 else "", "Smart routing") if part
+                ),
+                server_ref=gateway.server_ref,
+                public_port=entry_path.public_port,
+                reality_sni=entry_path.reality_sni,
+                listen_port=listen_port,
+                runtime_id=runtime_id,
+                inbound_id=inbound_id,
+                stream_routes=stream_routes,
+                stream_dependencies=stream_dependencies,
+                stream_targets=stream_targets,
+                stream_fallbacks=stream_fallbacks,
+                direct_host_ids=direct_host_ids,
+            )
 
         pool_resource_ids: list[str] = []
         for balancer in plan.balancers:

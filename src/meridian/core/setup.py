@@ -91,6 +91,7 @@ class SetupGatewayRole(CoreModel):
     id: TopologyIdValue
     server_ref: ServerReferenceValue
     bridge_path_ref: TopologyIdValue
+    relay_only: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
 
 
 class SetupRoleSelection(CoreModel):
@@ -125,6 +126,12 @@ class SetupRoleSelection(CoreModel):
                     raise ValueError(f"Relay {relay.id} must use its routing gateway's Reality path blueprint.")
                 if relay.reality_sni:
                     raise ValueError(f"Relay {relay.id} must inherit its routing gateway's Reality SNI.")
+        relay_targets = {relay.gateway_ref for relay in self.transparent_relays if relay.gateway_ref}
+        for gateway in self.routing_gateways:
+            if gateway.relay_only and gateway.id not in relay_targets:
+                raise ValueError(f"Relay-only gateway {gateway.id} requires at least one relay targeting it.")
+            if gateway.relay_only and not self.harden:
+                raise ValueError(f"Relay-only gateway {gateway.id} requires server hardening.")
         return self
 
 
@@ -250,6 +257,7 @@ class SetupDraft(CoreModel):
                     id=gateway.id,
                     server_ref=gateway.server_ref,
                     bridge_path_ref=gateway.bridge_path_ref,
+                    relay_only=gateway.relay_only,
                 )
                 for gateway in intent.routing_gateways
             ],
@@ -300,6 +308,12 @@ class SetupDraft(CoreModel):
     def invalidate_from(self, stage: SetupStage) -> SetupDraft:
         """Return a draft with the edited stage and every dependent stage invalidated."""
         stage_index = SETUP_STAGE_ORDER.index(stage)
+        if (
+            stage_index <= SETUP_STAGE_ORDER.index("roles")
+            and self.roles
+            and any(gateway.relay_only for gateway in self.roles.routing_gateways)
+        ):
+            raise ValueError("Relay-only gateway roles must be edited via a reviewed fleet import.")
         updates: dict[str, object] = {
             "revision": self.revision + 1,
             "current_stage": stage,
@@ -391,6 +405,7 @@ class SetupDraft(CoreModel):
                 id=gateway.id,
                 server_ref=gateway.server_ref,
                 bridge_path_ref=gateway.bridge_path_ref,
+                relay_only=gateway.relay_only,
             )
             for gateway in self.roles.routing_gateways
         ]

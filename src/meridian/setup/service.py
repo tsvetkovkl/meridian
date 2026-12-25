@@ -105,7 +105,7 @@ class SetupDraftService:
                 f"Cannot skip forward from {draft.current_stage} to {stage}.",
                 hint="Complete the current setup stage first.",
             )
-        return self._store.save(draft.invalidate_from(stage))
+        return self._store.save(self._invalidate(draft, stage))
 
     def discard(self) -> bool:
         """Discard progress only after the presentation layer confirms intent."""
@@ -124,8 +124,15 @@ class SetupDraftService:
                 hint="Finish the current stage before continuing.",
             )
         if stage_index < current_index or stage in draft.completed_stages:
-            return draft.invalidate_from(stage)
+            return self._invalidate(draft, stage)
         return draft
+
+    @staticmethod
+    def _invalidate(draft: SetupDraft, stage: SetupStage) -> SetupDraft:
+        try:
+            return draft.invalidate_from(stage)
+        except ValueError as exc:
+            raise LocalStateError(str(exc), hint="Use meridian fleet export and fleet import for role changes.") from exc
 
     def _complete(self, draft: SetupDraft, **updates: Any) -> SetupDraft:
         candidate = SetupDraft.model_validate(

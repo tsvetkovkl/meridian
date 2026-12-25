@@ -87,6 +87,8 @@ A relay forwards raw TCP from a domestic IP to the exit's Reality listener. Encr
 
 For an experimental reviewed single-hop relay-to-gateway chain, use `meridian relay add RELAY --gateway GATEWAY`. Meridian selects the gateway's Reality blueprint and inherits its SNI. The gateway terminates encryption and applies routing rules. Direct and relayed endpoints share authentication; the direct gateway endpoint remains public. The setup wizard does not yet create this configuration.
 
+Set `relay_only: true` on a routing gateway in a reviewed fleet document (`meridian fleet export` / `meridian fleet import`) to remove its direct VPN endpoint and public Reality route. At least one relay must target the gateway and server hardening must stay enabled. The control service's public HTTPS, exit endpoints, and SSH policy are unaffected; this is not full server isolation. Use a reviewed fleet import, not the interactive setup wizard, to edit these roles.
+
 ### Control service and agents
 
 ```mermaid

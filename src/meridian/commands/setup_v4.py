@@ -51,6 +51,15 @@ def _run(*, intent_path: str, restart: bool, yes: bool) -> None:
         shelf = ServerShelf(registry)
         service = SetupDraftService(store, shelf)
 
+        # The role wizard cannot recreate relay-to-gateway chains yet. Do not let
+        # a fresh interactive setup silently restore a public VPN ingress.
+        if not (intent_path and yes):
+            current = ClusterConfig.load().topology_intent
+            if current is not None and any(gateway.relay_only for gateway in current.routing_gateways):
+                raise LocalStateError(
+                    "Interactive setup cannot edit a relay-only gateway yet.",
+                    hint="Use meridian fleet export / fleet import, or apply an explicit setup intent with --yes.",
+                )
         if restart:
             service.discard()
         if intent_path:

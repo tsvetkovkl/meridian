@@ -8,7 +8,7 @@
 **Default paths are invisible-first** — `default_exit_paths()` is the one builder for deploy, `node add`, and the wizard: Reality always, XHTTP and Hysteria2 on the domain or the IPv4 address, WebSocket only with a domain. Redeploys keep saved SNI, fingerprint, and paths.
 **Attested control-service bootstrap** — `control_service.py` installs the service behind the control server's nginx and saves its URL and admin token in `cluster.panel`, so links keep their shape; readiness attests only the bootstrap's own inputs, so editing another server never re-runs it.
 
-**Relay edits** — gateway-targeted relay creation resolves the Reality blueprint from the gateway, never from an independently selected exit.
+**Relay edits** — gateway-targeted relay creation resolves the Reality blueprint from the gateway, never from an independently selected exit. Relay-only roles survive draft round trips and require reviewed fleet import for role changes; the interactive wizard cannot recreate the chain yet.
 
 ## What's done well
 - Downstream answers are invalidated whenever an earlier stage changes, and apply accepts only the exact hash shown at review.
