@@ -400,7 +400,7 @@ meridian node telegram-proxy EXIT [DOMAIN] [--auto] [--carrier MODE] [--remove] 
 relayها را مدیریت کنید — فورواردرهای TCP مبتنی بر Realm که به کاربران نقطهٔ ورود داخلی به یک سرور خروجی در خارج می‌دهند. relayها ترافیک Reality را حمل می‌کنند.
 
 ```
-meridian relay add [USER@]RELAY_IP[:PORT] --exit EXIT [flags]
+meridian relay add [USER@]RELAY_IP[:PORT] (--exit EXIT | --gateway GATEWAY) [flags]
 meridian relay list [--exit EXIT] [--json]
 meridian relay remove RELAY [--exit EXIT] [--yes] [--forget-unreachable]
 meridian relay sni RELAY NEW_SNI [--exit EXIT] [--yes]
@@ -409,6 +409,7 @@ meridian relay sni RELAY NEW_SNI [--exit EXIT] [--yes]
 | پرچم | پیش‌فرض | توضیح |
 |------|---------|-------------|
 | `--exit/-e EXIT` | (الزامی برای add) | IP یا نام سرور exit |
+| `--gateway GATEWAY` | — | دروازهٔ مسیریابی با ID، IP یا نام ذخیره‌شده؛ ناسازگار با `--exit` |
 | `--name NAME` | (خودکار) | نام دوستانه برای relay (مثل "ru-moscow") |
 | `--port/-p PORT` | 443 | پورت گوش دهی روی سرور relay |
 | `--sni/-s HOST` | هدف exit | هدف camouflage Reality برای این relay؛ برای استفاده از exit حذف کنید |
@@ -419,6 +420,8 @@ meridian relay sni RELAY NEW_SNI [--exit EXIT] [--yes]
 | `--json` | | `relay list` (`data.relays[]`) را به عنوان پاکت `meridian.output/v1` ارسال کنید |
 
 **`relay add`** — relay تک‌hop را به topology شما اضافه کرده و آن را اعمال می‌کند. کلاینت‌ها آن را در بعدی تازه‌سازی اشتراک دریافت می‌کنند. برای اشتراک یک سرور relay میان چند exit، `relay add` را دوباره با `--port` جداگانه برای هر exit اضافه اجرا کنید (Realm ترافیک خام TCP را بدون بررسی SNI عبور می‌دهد، بنابراین فقط یک exit روی پورت `443` قرار می‌گیرد). برای زنجیری با بیش از یک hop، از `meridian setup` استفاده کنید.
+
+با `--gateway GATEWAY` یک relay تک‌گامی به دروازهٔ موجود متصل می‌شود و SNI آن را به ارث می‌برد. دقیقاً یکی از `--exit` و `--gateway` را مشخص کنید. ورودی مستقیم و پنل بدون تغییر باقی می‌مانند.
 
 **`relay remove`** — `RELAY` یک IP سرور relay یا نام ذخیره‌شده یا ID زنجیره relay است. هر زنجیره‌ای را از طریق آن سرور می‌اندازد (آن را با `--exit` محدود کنید)، فهرست می‌کند که چه چیزی حذف خواهد شد (واحدهای Realm، قوانین firewall، شنونده سمت exit، نقاط اتصال کلاینت)، تأیید می‌کند و حذف بررسی‌شده را اعمال می‌کند. سرورها در سرورهای ذخیره‌شده باقی می‌مانند.
 

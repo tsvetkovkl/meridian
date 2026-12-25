@@ -280,6 +280,8 @@ Add a domestic relay so users keep a way in if the exit IP is blocked (see the [
 meridian relay add 203.0.113.10 --exit 198.51.100.10
 ```
 
+To add an experimental relay to an existing gateway, use `meridian relay add 203.0.113.10 --gateway gateway-a`. Omit `--sni`; the gateway's Reality name is inherited. The existing direct endpoint stays enabled.
+
 ## Web panel
 
 The control service ships a single-owner web panel on a random secret path separate from shared connection pages. Run `meridian panel` to print its URL and initial 15-minute setup link (or `meridian panel --setup-link` to reset a lost password/authenticator). See [Web panel](/en/client-management/#web-panel) for everything you can manage from the browser.

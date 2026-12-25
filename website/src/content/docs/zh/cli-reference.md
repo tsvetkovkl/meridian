@@ -400,7 +400,7 @@ meridian node telegram-proxy EXIT [DOMAIN] [--auto] [--carrier MODE] [--remove] 
 管理中继 — Realm TCP 转发器，给用户一个到国外出口的国内入口点。中继承载 Reality 流量。
 
 ```
-meridian relay add [USER@]RELAY_IP[:PORT] --exit EXIT [flags]
+meridian relay add [USER@]RELAY_IP[:PORT] (--exit EXIT | --gateway GATEWAY) [flags]
 meridian relay list [--exit EXIT] [--json]
 meridian relay remove RELAY [--exit EXIT] [--yes] [--forget-unreachable]
 meridian relay sni RELAY NEW_SNI [--exit EXIT] [--yes]
@@ -409,6 +409,7 @@ meridian relay sni RELAY NEW_SNI [--exit EXIT] [--yes]
 | 标志 | 默认值 | 说明 |
 |------|---------|-------------|
 | `--exit/-e EXIT` | (add 需要) | 出口服务器 IP 或名称 |
+| `--gateway GATEWAY` | — | 路由网关的 ID、IP 或已保存名称；与 `--exit` 互斥 |
 | `--name NAME` | (自动) | 中继的友好名称（如 "ru-moscow"） |
 | `--port/-p PORT` | 443 | 中继服务器上的监听端口 |
 | `--sni/-s HOST` | 出口的目标 | 此中继的 Reality 伪装目标；省略以使用出口的 |
@@ -419,6 +420,8 @@ meridian relay sni RELAY NEW_SNI [--exit EXIT] [--yes]
 | `--json` | | 将 `relay list`（`data.relays[]`）作为 `meridian.output/v1` 信封发出 |
 
 **`relay add`** — 添加单跳中继到拓扑并应用它。客户端在下次订阅刷新时接收它。若要让一台中继服务器同时服务多个出口，可为每个新增出口再次运行 `relay add` 并指定不同的 `--port`（Realm 直接转发原始 TCP、不读取 SNI，因此每台中继主机只有一个出口可使用 `443` 端口）。对于多于一跳的链，使用 `meridian setup`。
+
+使用 `--gateway GATEWAY` 将单跳 TCP 中继指向现有路由网关并继承其 Reality SNI。必须在 `--exit` 和 `--gateway` 中二选一。网关直连入口和管理面板保持不变。
 
 **`relay remove`** — `RELAY` 是中继服务器的 IP 或保存的名称，或中继链 ID。删除通过该服务器的每条链（用 `--exit` 缩小范围），列出将删除的内容（Realm 单元、防火墙规则、出口端侦听器、客户端接入点），确认，并应用审查的删除。服务器留在保存的服务器中。
 

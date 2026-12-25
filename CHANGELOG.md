@@ -8,7 +8,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
-- Experimental reviewed relay-to-routing-gateway topology via `gateway_ref`, sharing the gateway's Reality inbound and restricting its relay ingress to the last hop. The setup wizard and relay-add command do not yet create this topology.
+- Experimental reviewed relay-to-routing-gateway topology via `gateway_ref`, sharing the gateway's Reality inbound and restricting its relay ingress to the last hop. Use `meridian relay add --gateway GATEWAY` for a single hop; the setup wizard does not yet create this topology. Direct gateway access is unchanged.
 
 ## [4.0.4] - 2026-12-22
 

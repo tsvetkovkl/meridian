@@ -94,7 +94,8 @@ def server_remove_cmd(
 @relay_app.command("add")
 def relay_add_cmd(
     relay_ip: NewServer,
-    exit: str = typer.Option(..., "--exit", "-e", help="Exit server IP or name"),
+    exit: str = typer.Option("", "--exit", "-e", help="Exit server IP or name"),
+    gateway: str = typer.Option("", "--gateway", help="Routing gateway ID, server IP or name"),
     user: User = "",
     name: str = typer.Option("", "--name", help="Friendly name for the relay (e.g. ru-moscow)"),
     port: int = typer.Option(443, "--port", "-p", help="Relay listen port"),
@@ -107,17 +108,18 @@ def relay_add_cmd(
     yes: Yes = False,
     ssh_port: SshPort = 0,
 ) -> None:
-    """Add a TCP relay that forwards to an exit
+    """Add a TCP relay that forwards to an exit or routing gateway
 
     [dim]Examples:[/dim]
       [cyan]meridian relay add 203.0.113.10 --exit 198.51.100.10[/cyan]
       [cyan]meridian relay add 203.0.113.10 --exit myserver --name ru-moscow[/cyan]
       [cyan]meridian relay add 203.0.113.10 --exit second-exit --port 8443 --name ru-moscow-nl[/cyan]
       [cyan]meridian relay add 203.0.113.10 --exit 198.51.100.10 --sni yandex.ru[/cyan]
+      [cyan]meridian relay add 203.0.113.10 --gateway gateway-a[/cyan]
     """
     from meridian.commands.relay import run_deploy
 
-    run_deploy(relay_ip, exit, user, name, port, yes, sni=sni, ssh_port=ssh_port)
+    run_deploy(relay_ip, exit, user, name, port, yes, sni=sni, ssh_port=ssh_port, gateway_arg=gateway)
 
 
 @relay_app.command("list")

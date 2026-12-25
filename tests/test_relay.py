@@ -54,12 +54,14 @@ class TestRelayCLI:
         *,
         listen_port: int = 443,
         relay_name: str = "relay-a",
+        gateway_arg: str = "",
     ) -> tuple[MagicMock, MagicMock, BaseException | None]:
         from meridian.commands.relay import run_deploy
 
         servers = {
             "srv-exit": SimpleNamespace(id="srv-exit", host="198.51.100.10", name="exit-a"),
             "srv-exit-b": SimpleNamespace(id="srv-exit-b", host="198.51.100.11", name="exit-b"),
+            "srv-gateway": SimpleNamespace(id="srv-gateway", host="198.51.100.30", name="gateway-a"),
             "198.51.100.20": SimpleNamespace(id="srv-relay", host="198.51.100.20", name="relay-a"),
         }
         registry = MagicMock()
@@ -76,7 +78,14 @@ class TestRelayCLI:
             patch("meridian.setup.runtime.SetupRuntime.apply_intent", apply),
         ):
             try:
-                run_deploy("198.51.100.20", exit_arg, relay_name=relay_name, listen_port=listen_port, yes=True)
+                run_deploy(
+                    "198.51.100.20",
+                    exit_arg,
+                    relay_name=relay_name,
+                    listen_port=listen_port,
+                    yes=True,
+                    gateway_arg=gateway_arg,
+                )
             except typer.Exit as exc:
                 error = exc
         return apply, registry, error
@@ -187,6 +196,41 @@ class TestRelayCLI:
         assert "already relays to exit-a on port 443" in stderr
         assert "relay remove relay-a" in stderr
 
+    def test_gateway_relay_add_and_resume(self) -> None:
+        from meridian.core.topology import RoutingGatewayIntent
+
+        intent = single_exit_intent(
+            routing_gateways=[
+                RoutingGatewayIntent(id="gateway-a", server_ref="srv-gateway", bridge_path_ref="reality-a")
+            ],
+        )
+        apply, _, error = self._rerun("", intent, gateway_arg="198.51.100.30")
+        assert error is None
+        updated = apply.call_args.args[0]
+        relay = updated.transparent_relays[0]
+        assert (relay.gateway_ref, relay.exit_ref, relay.protocol_path_ref) == ("gateway-a", "exit-a", "reality-a")
+        assert updated.relay_destination(relay)[0].id == "gateway-a"
+
+        rerun, _, error = self._rerun("", updated, gateway_arg="gateway-a")
+        assert error is None
+        assert rerun.call_args.args[0] == updated
+
+        # A direct exit chain sharing the gateway blueprint remains a distinct target.
+        second, _, error = self._rerun("exit-a", updated, listen_port=8443, relay_name="relay-b")
+        assert error is None
+        assert len(second.call_args.args[0].transparent_relays) == 2
+
+    @pytest.mark.parametrize(
+        ("exit_arg", "gateway_arg", "sni"),
+        [("", "", ""), ("exit-a", "gateway-a", ""), ("", "gateway-a", "example.com")],
+    )
+    def test_invalid_relay_target_flags_refused_before_resolution(self, exit_arg: str, gateway_arg: str, sni: str) -> None:
+        from meridian.commands.relay import run_deploy
+
+        with patch("meridian.commands.resolve.resolve_server") as resolve, pytest.raises(typer.Exit):
+            run_deploy("198.51.100.20", exit_arg, gateway_arg=gateway_arg, sni=sni, yes=True)
+        resolve.assert_not_called()
+
     def test_v4_deploy_persistence_error_warns_remote_state_may_have_changed(
         self,
         capsys: pytest.CaptureFixture[str],
@@ -243,6 +287,7 @@ class TestRelayCLI:
         assert result.exit_code == 0
         assert "SERVER" in result.output
         assert "Exit server" in result.output
+        assert "--gateway" in result.output
 
 
 class TestNginxStreamRelay:

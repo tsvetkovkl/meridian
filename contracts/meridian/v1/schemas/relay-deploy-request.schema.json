@@ -8,6 +8,12 @@
       "title": "Exit Arg",
       "type": "string"
     },
+    "gateway_arg": {
+      "default": "",
+      "pattern": "^\\S*$",
+      "title": "Gateway Arg",
+      "type": "string"
+    },
     "listen_port": {
       "default": 443,
       "maximum": 65535,

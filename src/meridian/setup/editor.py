@@ -84,18 +84,31 @@ def add_relay_to_intent(
     *,
     server_ref: str,
     title: str,
-    exit_ref: str,
+    exit_ref: str = "",
     listen_port: int,
     reality_sni: str = "",
+    gateway_ref: str = "",
 ) -> SetupIntent:
-    """Return validated intent with one single-hop transparent relay."""
-    exit_ = next(
-        (candidate for candidate in intent.exits if candidate.id == exit_ref),
-        None,
-    )
-    if exit_ is None:
-        raise ValueError(f"Exit {exit_ref!r} does not exist in V4 topology.")
-    reality_path = next(path for path in exit_.paths if path.protocol == "reality")
+    """Return validated intent with a single-hop relay to exactly one workload."""
+    if bool(exit_ref) == bool(gateway_ref):
+        raise ValueError("Choose exactly one exit or routing gateway.")
+    if gateway_ref:
+        gateway = next((item for item in intent.routing_gateways if item.id == gateway_ref), None)
+        if gateway is None:
+            raise ValueError(f"Routing gateway {gateway_ref!r} does not exist in V4 topology.")
+        if reality_sni:
+            raise ValueError("A gateway relay must inherit its routing gateway's Reality SNI.")
+        exit_ = next(item for item in intent.exits if any(path.id == gateway.bridge_path_ref for path in item.paths))
+        exit_ref = exit_.id
+        reality_path = next(path for path in exit_.paths if path.id == gateway.bridge_path_ref)
+    else:
+        exit_ = next(
+            (candidate for candidate in intent.exits if candidate.id == exit_ref),
+            None,
+        )
+        if exit_ is None:
+            raise ValueError(f"Exit {exit_ref!r} does not exist in V4 topology.")
+        reality_path = next(path for path in exit_.paths if path.protocol == "reality")
     relay_id = unique_resource_id(
         "relay",
         title,
@@ -114,6 +127,7 @@ def add_relay_to_intent(
             id=relay_id,
             hop_server_refs=[server_ref],
             exit_ref=exit_ref,
+            gateway_ref=gateway_ref,
             protocol_path_ref=reality_path.id,
             listen_port=listen_port,
             reality_sni=reality_sni,

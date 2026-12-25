@@ -280,6 +280,8 @@ Meridian 会将其渲染为 `direct` 出站的 `sendThrough`（并按地址族�
 meridian relay add 203.0.113.10 --exit 198.51.100.10
 ```
 
+若要为现有路由网关添加实验性中继，请使用 `meridian relay add 203.0.113.10 --gateway gateway-a`。省略 `--sni`，以继承网关的 Reality SNI。现有直连入口保持启用。
+
 ## 网页面板
 
 控制服务自带单所有者网页面板，位于与分享链接完全隔离的随机秘密路径上。运行 `meridian panel` 查看地址和 15 分钟一次性设置链接（密码或验证器丢失时运行 `meridian panel --setup-link` 重置）。详见[网页面板](/zh/client-management/#网页面板)。

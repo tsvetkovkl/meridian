@@ -97,12 +97,21 @@ class RelayDeployRequest(CoreModel):
 
     relay_ip: IPAddressValue
     exit_arg: OptionalSelectorValue = ""
+    gateway_arg: OptionalSelectorValue = ""
     user: SshUserValue = "root"
     relay_name: NameValue = ""
     listen_port: PortValue = 443
     yes: bool = False
     sni: OptionalHostnameValue = ""
     ssh_port: PortValue = 22
+
+    @model_validator(mode="after")
+    def validate_target(self) -> Self:
+        if bool(self.exit_arg) == bool(self.gateway_arg):
+            raise ValueError("Choose exactly one of --exit or --gateway.")
+        if self.gateway_arg and self.sni:
+            raise ValueError("A gateway relay inherits the gateway's Reality SNI; omit --sni.")
+        return self
 
 
 class RelayTargetRequest(CoreModel):

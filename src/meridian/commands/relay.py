@@ -47,25 +47,32 @@ def _suggest_relay_port(used_ports: set[int]) -> int:
 
 def run_deploy(
     relay_ip: str,
-    exit_arg: str,
+    exit_arg: str = "",
     user: str = "",
     relay_name: str = "",
     listen_port: int = 443,
     yes: bool = False,
     sni: str = "",
     ssh_port: int = 0,
+    *,
+    gateway_arg: str = "",
 ) -> None:
-    """Deploy a relay node that forwards traffic to an exit server."""
+    """Deploy a relay node that forwards traffic to an exit or routing gateway."""
     from meridian.commands.resolve import resolve_server
     from meridian.servers import ServerEntry, ServerRegistry
     from meridian.setup.editor import add_relay_to_intent
 
+    if bool(exit_arg) == bool(gateway_arg):
+        fail("Choose exactly one of --exit or --gateway.", hint_type="user")
+    if gateway_arg and sni:
+        fail("A gateway relay inherits its routing gateway's Reality SNI; omit --sni.", hint_type="user")
     target = resolve_server(ServerRegistry(config.SERVER_PROFILES_FILE), explicit_ip=relay_ip, user=user, port=ssh_port)
     request = validate_command_input(
         RelayDeployRequest,
         "Invalid relay add request",
         relay_ip=target.ip,
         exit_arg=exit_arg,
+        gateway_arg=gateway_arg,
         user=target.user,
         relay_name=relay_name,
         listen_port=listen_port,
@@ -81,29 +88,38 @@ def run_deploy(
     cluster = load_topology_cluster()
     intent = require_intent(cluster)
     registry = ServerRegistry(config.SERVER_PROFILES_FILE)
-    exit_ref = ""
+    selector = request.gateway_arg or request.exit_arg
+    kind = "Routing gateway" if request.gateway_arg else "Exit"
+    target_ref = ""
     try:
-        for exit_ in intent.exits:
-            entry = registry.find(exit_.server_ref)
+        workloads = intent.routing_gateways if request.gateway_arg else intent.exits
+        matches = []
+        for workload in workloads:
+            entry = registry.find(workload.server_ref)
             selectors = {
-                exit_.id,
-                exit_.server_ref,
+                workload.id,
+                workload.server_ref,
                 *({entry.host, entry.name} if entry is not None else set()),
             }
-            if request.exit_arg in selectors:
-                exit_ref = exit_.id
-                break
+            if selector in selectors:
+                matches.append(workload)
+        if len(matches) > 1:
+            fail(f"{kind} {selector!r} is ambiguous; use its workload ID.", hint_type="user")
+        if matches:
+            target_ref = matches[0].id
     except LocalStateError as exc:
         fail(exc)
-    if not exit_ref:
+    if not target_ref:
         fail(
-            f"Exit {request.exit_arg!r} was not found in your topology.",
-            hint="Run `meridian setup` to review exit roles.",
+            f"{kind} {selector!r} was not found in your topology.",
+            hint="Run `meridian setup` to review server roles.",
             hint_type="user",
         )
+    exit_ref = target_ref if not request.gateway_arg else ""
+    gateway_ref = target_ref if request.gateway_arg else ""
     confirm_port = f" on port {request.listen_port}" if request.listen_port != 443 else ""
     if not request.yes and not confirm(
-        f"Add {request.relay_name or request.relay_ip} as a relay to {exit_ref}{confirm_port}?"
+        f"Add {request.relay_name or request.relay_ip} as a relay to {target_ref}{confirm_port}?"
     ):
         raise typer.Exit(1)
 
@@ -156,8 +172,8 @@ def run_deploy(
             relay
             for relay in relays_on_server
             if relay.hop_server_refs == [entry.id]
-            and not relay.gateway_ref
-            and relay.exit_ref == exit_ref
+            and relay.gateway_ref == gateway_ref
+            and (relay.gateway_ref or relay.exit_ref) == target_ref
             and relay.listen_port == request.listen_port
         ),
         None,
@@ -166,7 +182,7 @@ def run_deploy(
         if request.sni and request.sni != exact.reality_sni:
             current = f"SNI {exact.reality_sni}" if exact.reality_sni else "its exit's SNI"
             fail(
-                f"{label} already relays to {exact.exit_ref} with {current}.",
+                f"{label} already relays to {exact.gateway_ref or exact.exit_ref} with {current}.",
                 hint=f"Change its SNI with `meridian relay sni {exact.id} {request.sni}`.",
                 hint_type="user",
             )
@@ -175,46 +191,55 @@ def run_deploy(
     else:
         same_port = next((relay for relay in relays_on_server if relay.listen_port == request.listen_port), None)
         if same_port is not None:
+            target_flag = "--gateway" if gateway_ref else "--exit"
             suggested = _suggest_relay_port({relay.listen_port for relay in relays_on_server})
             fail(
-                f"{label} already relays to {same_port.exit_ref} on port {same_port.listen_port}.",
+                f"{label} already relays to {same_port.gateway_ref or same_port.exit_ref} "
+                f"on port {same_port.listen_port}.",
                 hint=(
-                    f"Use another port to share this relay with {exit_ref} "
-                    f"(e.g. `meridian relay add {request.relay_ip} --exit {exit_ref} --port {suggested}`), "
+                    f"Use another port to share this relay with {target_ref} "
+                    f"(e.g. `meridian relay add {request.relay_ip} {target_flag} {target_ref} --port {suggested}`), "
                     f"or remove it first with `meridian relay remove {same_port.id}`."
                 ),
                 hint_type="user",
             )
-        same_exit = next(
+        same_target = next(
             (
                 relay
                 for relay in relays_on_server
-                if relay.hop_server_refs == [entry.id] and not relay.gateway_ref and relay.exit_ref == exit_ref
+                if relay.hop_server_refs == [entry.id]
+                and relay.gateway_ref == gateway_ref
+                and (relay.gateway_ref or relay.exit_ref) == target_ref
             ),
             None,
         )
-        if same_exit is not None:
+        if same_target is not None:
             fail(
-                f"{label} already relays to {same_exit.exit_ref} on port {same_exit.listen_port}.",
+                f"{label} already relays to {same_target.gateway_ref or same_target.exit_ref} "
+                f"on port {same_target.listen_port}.",
                 hint=(
-                    f"Remove it first with `meridian relay remove {same_exit.id}`, "
+                    f"Remove it first with `meridian relay remove {same_target.id}`, "
                     f"then add it on port {request.listen_port}."
                 ),
                 hint_type="user",
             )
         default_title = (
-            f"{entry.name}-{exit_ref}"
+            f"{entry.name}-{target_ref}"
             if relays_on_server and entry.name and entry.name != entry.host
             else f"relay-{len(intent.transparent_relays) + 1}"
         )
-        updated = add_relay_to_intent(
-            intent,
-            server_ref=entry.id,
-            title=request.relay_name or default_title,
-            exit_ref=exit_ref,
-            listen_port=request.listen_port,
-            reality_sni=request.sni,
-        )
+        try:
+            updated = add_relay_to_intent(
+                intent,
+                server_ref=entry.id,
+                title=request.relay_name or default_title,
+                exit_ref=exit_ref,
+                gateway_ref=gateway_ref,
+                listen_port=request.listen_port,
+                reality_sni=request.sni,
+            )
+        except ValueError as exc:
+            fail(str(exc), hint_type="user")
     result = apply_reviewed_intent(
         cluster,
         registry,
@@ -388,7 +413,7 @@ def select_relay_chains(
                 *({found.host, found.name} if (found := exit_entries.get(exit_.id)) is not None else set()),
             }
         }
-        chains = [relay for relay in chains if relay.exit_ref in exits]
+        chains = [relay for relay in chains if not relay.gateway_ref and relay.exit_ref in exits]
     if not chains:
         scope = f" toward exit {exit_arg}" if exit_arg else ""
         fail(f"Relay {query} not found in the topology{scope}", hint="Check: meridian relay list", hint_type="user")

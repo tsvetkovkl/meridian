@@ -400,7 +400,7 @@ Core restarts, inbound resets, and their fallback restarts require the held docu
 Manage relays — Realm TCP forwarders that give users a domestic entry point to an exit abroad. Relays carry Reality traffic.
 
 ```
-meridian relay add [USER@]RELAY_IP[:PORT] --exit EXIT [flags]
+meridian relay add [USER@]RELAY_IP[:PORT] (--exit EXIT | --gateway GATEWAY) [flags]
 meridian relay list [--exit EXIT] [--json]
 meridian relay remove RELAY [--exit EXIT] [--yes] [--forget-unreachable]
 meridian relay sni RELAY NEW_SNI [--exit EXIT] [--yes]
@@ -409,6 +409,7 @@ meridian relay sni RELAY NEW_SNI [--exit EXIT] [--yes]
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--exit/-e EXIT` | (required for add) | Exit server IP or name |
+| `--gateway GATEWAY` | — | Target routing gateway by ID, IP or saved name; mutually exclusive with `--exit` |
 | `--name NAME` | (auto) | Friendly name for the relay (e.g. "ru-moscow") |
 | `--port/-p PORT` | 443 | Listen port on the relay server |
 | `--sni/-s HOST` | exit's target | Reality camouflage target for this relay; omit to use the exit's |
@@ -419,6 +420,8 @@ meridian relay sni RELAY NEW_SNI [--exit EXIT] [--yes]
 | `--json` | | Emit `relay list` (`data.relays[]`) as a `meridian.output/v1` envelope |
 
 **`relay add`** — adds a single-hop relay to your topology and applies it. Clients receive it on their next subscription refresh. To share one relay server across multiple exits, run `relay add` again with a distinct `--port` per extra exit (Realm forwards raw TCP without reading SNI, so only one exit can use port `443` per relay). For chains with more than one hop, use `meridian setup`.
+
+With `--gateway GATEWAY`, a single TCP relay points to an existing routing gateway and inherits its Reality SNI. Choose exactly one of `--exit` or `--gateway`. Direct gateway access and the admin panel remain unchanged.
 
 **`relay remove`** — `RELAY` is a relay server's IP or saved name, or a relay chain ID. It drops every chain through that server (narrow it with `--exit`), lists what will be deleted (Realm units, firewall rules, the exit-side listener, client endpoints), confirms, and applies the reviewed removal. The servers stay in your saved servers.
 
