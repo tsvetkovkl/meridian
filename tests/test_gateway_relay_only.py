@@ -110,3 +110,20 @@ def test_relay_only_survives_setup_draft_and_refuses_unsafe_role_reassignment() 
         draft.invalidate_from("roles")
     with pytest.raises(ValueError, match="reviewed fleet import"):
         draft.invalidate_from("servers")
+
+
+@pytest.mark.parametrize("restart", [False, True])
+def test_setup_entry_refuses_to_rebuild_an_existing_relay_only_gateway(tmp_home, monkeypatch, restart) -> None:
+    import typer
+
+    from meridian import config
+    from meridian.cluster import ClusterConfig
+    from meridian.commands import setup_v4
+
+    fleet = ClusterConfig(topology_intent=_relay_only(_gateway_chain()))
+    config.CLUSTER_CONFIG.touch()
+    monkeypatch.setattr(ClusterConfig, "load", classmethod(lambda cls: fleet))
+    monkeypatch.setattr(setup_v4, "SetupWizard", lambda **kwargs: pytest.fail("unsafe wizard was started"))
+    with pytest.raises(typer.Exit) as exc:
+        setup_v4.run(restart=restart, yes=True)
+    assert exc.value.exit_code == 2

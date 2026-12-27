@@ -53,7 +53,7 @@ def _run(*, intent_path: str, restart: bool, yes: bool) -> None:
 
         # The role wizard cannot recreate relay-to-gateway chains yet. Do not let
         # a fresh interactive setup silently restore a public VPN ingress.
-        if not (intent_path and yes):
+        if config.CLUSTER_CONFIG.exists() and not (intent_path and yes):
             current = ClusterConfig.load().topology_intent
             if current is not None and any(gateway.relay_only for gateway in current.routing_gateways):
                 raise LocalStateError(
