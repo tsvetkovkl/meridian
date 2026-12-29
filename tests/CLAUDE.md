@@ -14,6 +14,7 @@
 ## Pitfalls
 - Isolate PATH when testing installer fallbacks so a host uv cannot skip the bootstrap or a real pip modify the developer’s environment.
 - Pin every clock the scenario reads: service, ledgers, registry, settings and receipt time. Due schedules otherwise make results depend on the real date.
+- The test process drops any inherited `MERIDIAN_ADMIN_PROXY` before collection; proxy-specific tests explicitly opt in so temporary control services never use the real fleet's tunnel.
 - `tmp_home` patches both environment and `meridian.config` attributes; read config values at call time.
 - Reset JSON, quiet and requested/current language modes between tests; leaked modes hide stderr, force confirmation or change translated expectations.
 - Shared panel doubles supply bounded query pages and current display names; do not infer them from old access declarations or pin internal read counts.
