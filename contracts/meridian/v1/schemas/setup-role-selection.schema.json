@@ -13,6 +13,11 @@
           "title": "Backend",
           "type": "string"
         },
+        "disable_legacy_uuid_links": {
+          "default": false,
+          "title": "Disable Legacy Uuid Links",
+          "type": "boolean"
+        },
         "private_admin_only": {
           "default": false,
           "title": "Private Admin Only",
