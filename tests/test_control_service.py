@@ -424,6 +424,41 @@ def test_unknown_subscription_info_matches_an_unknown_subscription(http: str, me
         assert actual[2][header] == expected[2][header]
 
 
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+@pytest.mark.parametrize("reissue", [True, False], ids=["reissue-link", "rotate-credentials"])
+def test_subscription_revocation_includes_legacy_uuid_links(
+    http: str, service: ControlService, method: str, reissue: bool
+) -> None:
+    before = service.put_user("person")
+    service.put_endpoint("main", _endpoints()[0])
+    assert _fetch(f"{http}/sub/{before.sub_token}/info", {}, method)[0] == 200
+    assert service.pages.legacy(before.uuid).status == 302
+
+    if reissue:
+        after = service.reissue_user(before.username)
+        assert after.sub_token != before.sub_token
+    else:
+        after = service.rotate_credentials(
+            before.username, expected_generation=before.credential_generation
+        ).user
+        assert after.sub_token == before.sub_token
+    assert after.uuid != before.uuid
+    unknown = _fetch(f"{http}/sub/{'x' * 24}", {}, method)
+    paths = [f"/sub/~legacy/{before.uuid}", f"/sub/~legacy/{before.uuid}/config.json"]
+    if reissue:
+        paths.extend(f"/sub/{before.sub_token}{suffix}" for suffix in ("", "/info", "/index.html", "/clash"))
+    for path in paths:
+        revoked = _fetch(f"{http}{path}", {}, method)
+        assert revoked[:2] == unknown[:2]
+        for header in ("content-type", "content-length", "cache-control", "x-robots-tag"):
+            assert revoked[2][header] == unknown[2][header]
+
+    assert _fetch(f"{http}/sub/{after.sub_token}/info", {}, method)[0] == 200
+    redirect = service.pages.legacy(after.uuid)
+    assert redirect.status == 302
+    assert redirect.headers["Location"].endswith(f"/sub/{after.sub_token}")
+
+
 @pytest.mark.parametrize("level", ["private", "full"])
 def test_subscription_info_never_registers_a_device(service: ControlService, level: str) -> None:
     service.set_privacy(PrivacySettings(device_limits=level), author="operator")  # type: ignore[arg-type]

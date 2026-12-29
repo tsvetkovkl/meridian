@@ -8,6 +8,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Bound public connection-page and subscription request rates in nginx (20 requests/s per trusted PROXY source, 200 requests/s per control server, with bursts of 60 and 400). Excess requests return 429 with Retry-After and no-store headers. On the ordinary loopback TLS listener only the aggregate limit applies. Admin, agent, ACME and VPN transport paths remain unaffected; existing legacy UUID links remain compatible.
+
 - The administration tunnel uses the sole root-only socket `/run/meridian-admin/panel.sock` under a `0700` runtime directory recreated by systemd-tmpfiles. The temporary migration environment variable and legacy listener are removed; apply verifies the protected socket exists and the old path is absent after nginx reload. Existing private-only installations must first deploy the dual-listener migration and use the protected tunnel for the cutover. Root SSH login is required. Public subscription and agent routes are unchanged.
 
 - Experimental reviewed relay-to-routing-gateway topology via `gateway_ref`, sharing the gateway's Reality inbound and restricting its relay ingress to the last hop. Use `meridian relay add --gateway GATEWAY` for a single hop; the setup wizard does not yet create this topology. Direct gateway access remains the default. With reviewed `relay_only: true` on a gateway, the direct VPN listener route and subscription endpoint are removed, while the loopback inbound remains reachable through source-restricted relay ingress. Requires hardening and at least one gateway-targeted relay; this does not close the panel or exit endpoints.

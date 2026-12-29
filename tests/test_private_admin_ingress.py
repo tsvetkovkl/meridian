@@ -86,3 +86,55 @@ def test_private_only_keeps_only_agent_routes_public(domain: bool) -> None:
     assert "location /pages-example/sub/" in public
     assert "location /pages-example/" in public
     assert "listen 80;" in public
+
+
+@pytest.mark.parametrize("domain", [False, True])
+@pytest.mark.parametrize("private_only", [False, True])
+def test_subscription_limits_are_shared_and_scoped_to_public_pages(domain: bool, private_only: bool) -> None:
+    host = "panel.example.com" if domain else "198.51.100.10"
+    if domain:
+        config = render_nginx_http_config(
+            host,
+            8443,
+            "",
+            0,
+            "admin-example",
+            3000,
+            "pages-example",
+            xhttp_path="transport-example",
+            xhttp_internal_port=12345,
+            private_admin_only=private_only,
+        )
+    else:
+        config = render_nginx_ip_config(
+            host,
+            8443,
+            "admin-example",
+            3000,
+            "pages-example",
+            xhttp_path="transport-example",
+            xhttp_internal_port=12345,
+            private_admin_only=private_only,
+        )
+    # Only the trusted stream PROXY header identifies a source; the plain TLS
+    # listener must not collapse every client into one localhost bucket.
+    assert config.count("limit_req_zone ") == 2
+    assert "limit_req_zone $proxy_protocol_addr zone=meridian_sub_source:10m rate=20r/s;" in config
+    assert "limit_req_zone $server_name zone=meridian_sub_total:1m rate=200r/s;" in config
+    assert config.index("limit_req_zone ") < config.index("server {")
+    for path in ("pages-example/sub/", "pages-example/"):
+        block = config.split(f"location /{path} {{", 1)[1].split("}", 1)[0]
+        assert "limit_req zone=meridian_sub_source burst=60 nodelay;" in block
+        assert "limit_req zone=meridian_sub_total burst=400 nodelay;" in block
+        assert "limit_req_status 429;" in block
+        assert "error_page 429 = @meridian_sub_rate_limited;" in block
+        assert "proxy_pass " in block
+
+    # No limits on agent polls, administration, ACME, or VPN transport.
+    assert config.count("limit_req zone=") == 4
+    assert config.count("limit_req_status 429;") == 2
+    handler = config.split("location @meridian_sub_rate_limited {", 1)[1].split("}", 1)[0]
+    assert "add_header Retry-After 3 always;" in handler
+    assert 'add_header Cache-Control "no-store" always;' in handler
+    assert 'add_header Referrer-Policy "no-referrer" always;' in handler
+    assert "return 429;" in handler

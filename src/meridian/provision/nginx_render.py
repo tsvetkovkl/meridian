@@ -414,6 +414,12 @@ def render_nginx_server_block(
             default upgrade;
             ""      close;
         }}
+        # Shared counters across the public connection-page routes. The ordinary
+        # TLS listener sees the local stream router, not the client. An empty
+        # PROXY address skips the per-source limit rather than counting localhost.
+        limit_req_zone $proxy_protocol_addr zone=meridian_sub_source:10m rate=20r/s;
+        limit_req_zone $server_name zone=meridian_sub_total:1m rate=200r/s;
+
     {upstream_blocks}
         server {{
             listen 127.0.0.1:{nginx_internal_port} ssl;
@@ -455,6 +461,10 @@ def render_nginx_server_block(
             # Public under the connection-page path, never the admin path:
             # only the service's /sub/ route is reachable from here.
             location /{info_page_path}/sub/ {{
+                limit_req zone=meridian_sub_source burst=60 nodelay;
+                limit_req zone=meridian_sub_total burst=400 nodelay;
+                limit_req_status 429;
+                error_page 429 = @meridian_sub_rate_limited;
                 proxy_pass http://127.0.0.1:{service_port}/sub/;
                 proxy_http_version 1.1;
                 proxy_set_header Host $host;
@@ -464,10 +474,21 @@ def render_nginx_server_block(
             # --- Legacy UUID pages and service-worker update URLs ---
             # The service resolves UUIDs to current subscription tokens.
             location /{info_page_path}/ {{
+                limit_req zone=meridian_sub_source burst=60 nodelay;
+                limit_req zone=meridian_sub_total burst=400 nodelay;
+                limit_req_status 429;
+                error_page 429 = @meridian_sub_rate_limited;
                 proxy_pass http://127.0.0.1:{service_port}/sub/~legacy/;
                 proxy_http_version 1.1;
                 proxy_set_header Host $host;
                 add_header Referrer-Policy "no-referrer" always;
+            }}
+
+            location @meridian_sub_rate_limited {{
+                add_header Retry-After 3 always;
+                add_header Cache-Control "no-store" always;
+                add_header Referrer-Policy "no-referrer" always;
+                return 429;
             }}
 
             # Root: nginx-generated 403 (not custom HTML — avoids fingerprinting)
