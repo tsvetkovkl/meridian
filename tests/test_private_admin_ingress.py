@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from meridian.provision.nginx_render import (
+    ADMIN_TUNNEL_PROTECTED_SOCKET,
     ADMIN_TUNNEL_SOCKET,
     render_nginx_http_config,
     render_nginx_ip_config,
@@ -17,7 +18,8 @@ from meridian.provision.nginx_render import (
 def test_private_ingress_uses_existing_certificate_and_unix_socket(host: str) -> None:
     private = render_private_admin_ingress(host, "admin-example", 3000)
     assert f"listen unix:{ADMIN_TUNNEL_SOCKET} ssl;" in private
-    assert private.count("listen ") == 1
+    assert f"listen unix:{ADMIN_TUNNEL_PROTECTED_SOCKET} ssl;" in private
+    assert private.count("listen ") == 2
     assert f"server_name {host};" in private
     assert "ssl_certificate " in private and "ssl_certificate_key " in private
     assert "location /admin-example/" in private
@@ -42,6 +44,7 @@ def test_public_routes_remain_and_private_ingress_is_separate(domain: bool) -> N
     assert config.endswith(private)
     public = config.removesuffix(private)
     assert ADMIN_TUNNEL_SOCKET not in public
+    assert ADMIN_TUNNEL_PROTECTED_SOCKET not in public
     assert "location /admin-example/" in public
     assert "location /pages-example/sub/" in public
     assert "location /pages-example/" in public
@@ -49,6 +52,7 @@ def test_public_routes_remain_and_private_ingress_is_separate(domain: bool) -> N
     assert "listen 80;" in public
     stream = render_nginx_stream_config("www.example.com", 12345, 8443, host)
     assert ADMIN_TUNNEL_SOCKET not in stream
+    assert ADMIN_TUNNEL_PROTECTED_SOCKET not in stream
 
 
 @pytest.mark.parametrize("domain", [False, True])

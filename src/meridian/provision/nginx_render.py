@@ -285,15 +285,18 @@ def render_nginx_ip_config(
 # Separate TLS ingress reached by OpenSSH stream-local forwarding, not by the
 # public stream router. It keeps the real panel origin and certificate intact.
 ADMIN_TUNNEL_SOCKET = "/run/meridian-admin.sock"
+ADMIN_TUNNEL_DIRECTORY = "/run/meridian-admin"
+ADMIN_TUNNEL_PROTECTED_SOCKET = f"{ADMIN_TUNNEL_DIRECTORY}/panel.sock"
 
 
 def render_private_admin_ingress(host: str, service_base_path: str, service_port: int) -> str:
-    """Render the first-stage, local-only admin ingress without changing public routes."""
+    """Keep the legacy listener during migration to the root-only runtime directory."""
     cert_dir = certificate_directory(host)
     return textwrap.dedent(f"""\
         # Local administration over SSH; never add this socket to public stream routing.
         server {{
             listen unix:{ADMIN_TUNNEL_SOCKET} ssl;
+            listen unix:{ADMIN_TUNNEL_PROTECTED_SOCKET} ssl;
             server_name {host};
             server_tokens off;
             absolute_redirect off;

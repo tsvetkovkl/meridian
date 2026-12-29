@@ -12,7 +12,7 @@ _RENDERER_MANIFEST = {
     "control-subscriptions": "reality-xhttp-v12",
     "control-commands": "cut-off-disclosures-v8",
     "pwa": "telegram-web-proxy-v9",
-    "control-service": "private-admin-only-v76",
+    "control-service": "private-admin-protected-socket-v77",
     "control-api": "reality-xhttp-v56",
     "control-ui": "xray-json-suffix-v80",
     "firewall": "ufw-comment-v2",

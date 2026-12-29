@@ -26,11 +26,12 @@ def test_invalid_authority(url: str) -> None:
         panel_authority(url)
 
 
-def test_ssh_arguments(tmp_path: Path) -> None:
+@pytest.mark.parametrize("protected,remote", [(False, "/run/meridian-admin.sock"), (True, "/run/meridian-admin/panel.sock")])
+def test_ssh_arguments(tmp_path: Path, protected: bool, remote: str) -> None:
     panel = PanelConfig(url="https://panel.example.test/", server_ip="192.0.2.1", ssh_user="admin", ssh_port=2222)
-    args = ssh_tunnel_args(panel, tmp_path / "t.sock")
+    args = ssh_tunnel_args(panel, tmp_path / "t.sock", protected=protected)
     assert args[-1] == "admin@192.0.2.1"
-    assert f"{tmp_path / 't.sock'}:/run/meridian-admin.sock" in args
+    assert f"{tmp_path / 't.sock'}:{remote}" in args
     assert "StrictHostKeyChecking=yes" in args
     assert "ExitOnForwardFailure=yes" in args
 

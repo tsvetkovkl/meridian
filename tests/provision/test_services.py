@@ -346,6 +346,20 @@ class TestConfigureNginx:
         result = step.run(conn, ProvisionContext(ip="198.51.100.1"))
         assert result.status == "changed"
         assert "nginx" in result.detail
+        assert conn.write_map["/etc/tmpfiles.d/meridian-admin.conf"] == b"d /run/meridian-admin 0700 root root -\n"
+        create = next(i for i, call in enumerate(conn.calls) if "systemd-tmpfiles --create" in call)
+        validate = next(i for i, call in enumerate(conn.calls) if "nginx -t" in call)
+        assert create < validate
+
+    def test_refuses_new_listener_if_private_directory_cannot_be_verified(self):
+        conn = _nginx_conn(cert_exists=True)
+        conn.when("systemd-tmpfiles --create", rc=1)
+        step = ConfigureNginx(domain="", ip_mode=True, server_ip="198.51.100.1")
+        result = step.run(conn, ProvisionContext(ip="198.51.100.1"))
+        assert result.status == "failed"
+        assert "0700" in result.detail
+        assert "/etc/nginx/conf.d/meridian-http.conf" not in conn.write_map
+        assert not any("reload-or-restart nginx" in call for call in conn.calls)
 
     @pytest.mark.parametrize(
         ("domain", "san"),

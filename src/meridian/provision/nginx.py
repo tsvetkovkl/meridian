@@ -12,8 +12,11 @@ import shlex
 from meridian.config import ACME_SH_SHA256, ACME_SH_VERSION
 from meridian.host_runtime import certificate_directory
 from meridian.provision.apt_keys import verify_apt_key
-from meridian.provision.ensure import apt_failure, apt_lock_held, apt_update_and_install, resolve_ctx, run_apt
+from meridian.provision.ensure import (
+    apt_failure, apt_lock_held, apt_update_and_install, ensure_file_content, resolve_ctx, run_apt,
+)
 from meridian.provision.nginx_render import (
+    ADMIN_TUNNEL_DIRECTORY,
     render_nginx_http_config,
     render_nginx_ip_config,
     render_nginx_stream_config,
@@ -367,6 +370,13 @@ class ConfigureNginx:
                     detail="Failed to generate bootstrap certificate",
                 )
 
+        # Create the private directory before publishing a listener that depends on it.
+        # tmpfiles recreates it at boot, before nginx starts; nginx's socket mode alone
+        # is not an access boundary.
+        admin_directory = ensure_admin_socket_directory(conn)
+        if admin_directory is not None:
+            return StepResult(name=self.name, status="failed", detail=admin_directory)
+
         # -- Deploy nginx stream config --
         # A V4 stream artifact that already owns :443 retired this legacy file;
         # writing it again would duplicate the listener and fail `nginx -t`.
@@ -504,6 +514,31 @@ class ConfigureNginx:
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
+
+
+ADMIN_SOCKET_TMPFILES = "/etc/tmpfiles.d/meridian-admin.conf"
+
+
+def ensure_admin_socket_directory(conn: ServerConnection) -> str | None:
+    """Create and verify the root-only socket parent, including after a reboot."""
+    result = ensure_file_content(
+        conn, ADMIN_SOCKET_TMPFILES,
+        f"d {ADMIN_TUNNEL_DIRECTORY} 0700 root root -\n",
+        mode="644", owner="root:root", create_parent=True,
+    )
+    if not result.ok:
+        return "Could not install the private admin runtime directory configuration."
+    directory = shlex.quote(ADMIN_TUNNEL_DIRECTORY)
+    checked = conn.run(
+        f"test ! -L {directory} && "
+        f"systemd-tmpfiles --create {shlex.quote(ADMIN_SOCKET_TMPFILES)} && "
+        f"test -d {directory} && "
+        f"""test "$(stat -c '%a:%u:%g' {directory})" = 700:0:0""",
+        timeout=15,
+    )
+    if checked.returncode != 0:
+        return "The private admin runtime directory could not be verified as root:root mode 0700."
+    return None
 
 
 def _check_domain_dns(conn: ServerConnection, domain: str, server_ip: str) -> str | None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import select
 import socket
 import socketserver
@@ -16,7 +17,7 @@ from urllib.parse import urlsplit
 
 from meridian import config
 from meridian.cluster import PanelConfig
-from meridian.provision.nginx_render import ADMIN_TUNNEL_SOCKET
+from meridian.provision.nginx_render import ADMIN_TUNNEL_PROTECTED_SOCKET, ADMIN_TUNNEL_SOCKET
 
 
 def panel_authority(url: str) -> str:
@@ -28,7 +29,7 @@ def panel_authority(url: str) -> str:
     return f"{'[' + host + ']' if ':' in host else host}:{parsed.port or 443}"
 
 
-def ssh_tunnel_args(panel: PanelConfig, local_socket: Path) -> list[str]:
+def ssh_tunnel_args(panel: PanelConfig, local_socket: Path, *, protected: bool = False) -> list[str]:
     """Use a dedicated foreground key-authenticated session; do not reuse an existing SSH master."""
     if not panel.server_ip or panel.ssh_user.startswith("-"):
         raise ValueError("The SSH panel tunnel requires a saved remote panel server.")
@@ -43,7 +44,8 @@ def ssh_tunnel_args(panel: PanelConfig, local_socket: Path) -> list[str]:
     ]
     if config.MERIDIAN_SSH_KEY_FILE.is_file():
         args += ["-i", str(config.MERIDIAN_SSH_KEY_FILE)]
-    return [*args, "-L", f"{local_socket}:{ADMIN_TUNNEL_SOCKET}", f"{panel.ssh_user}@{panel.server_ip}"]
+    remote_socket = ADMIN_TUNNEL_PROTECTED_SOCKET if protected else ADMIN_TUNNEL_SOCKET
+    return [*args, "-L", f"{local_socket}:{remote_socket}", f"{panel.ssh_user}@{panel.server_ip}"]
 
 
 class PanelProxy(socketserver.ThreadingTCPServer):
@@ -131,7 +133,9 @@ def open_panel_tunnel(panel: PanelConfig) -> Iterator[tuple[str, subprocess.Pope
     with tempfile.TemporaryDirectory(prefix="meridian-panel-") as temp:
         local_socket = Path(temp) / "t.sock"
         process = subprocess.Popen(
-            ssh_tunnel_args(panel, local_socket),
+            ssh_tunnel_args(
+                panel, local_socket, protected=os.environ.get("MERIDIAN_ADMIN_PROTECTED_SOCKET") == "1",
+            ),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,

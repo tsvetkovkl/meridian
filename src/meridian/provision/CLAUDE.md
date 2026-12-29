@@ -4,7 +4,7 @@
 **Recipes are ordered lists** — `build_server_baseline_steps()` (with read-only `build_server_baseline_checks()`) and `build_setup_steps()` return steps in execution order, gated by plain `if`; keep each step after what it depends on.
 **Typed context** — `ProvisionContext` has explicit fields for configuration and inter-step data; no dictionary escape hatches.
 **SSH for infrastructure, REST for configuration** — steps install the service and nginx; users, endpoints, and settings go over its admin API.
-**Private administration ingress** — a separate TLS Unix socket preserves the panel origin through SSH; no public listener, certificate or subscription route is changed during the first-stage rollout.
+**Private administration ingress** — a separate TLS Unix socket preserves the panel origin through SSH; the protected socket parent is verified root-owned mode 0700 and recreated by tmpfiles. Keep the legacy listener until the operator has a verified protected tunnel; no public route changes during socket migration.
 **nginx and TLS split** — `nginx_render.py` renders config strings, `nginx.py` holds the steps, `tls.py` issues acme.sh certificates.
 **Semantic ensure helpers** — `ensure.py` wraps package, file, service, and UFW operations; use it with `ServerFacts` instead of new check/act shell snippets.
 **Renderer-free steps** — `Provisioner.run()` emits typed core events; Rich lives only in `progress.py`. Cancellation is polled only between steps.

@@ -8,6 +8,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Stage a root-only administration socket at `/run/meridian-admin/panel.sock` under a `0700` runtime directory recreated by systemd-tmpfiles. For migration, root SSH sessions can opt in with `MERIDIAN_ADMIN_PROTECTED_SOCKET=1 meridian panel --tunnel`; the existing socket remains available until a separate cutover. This stage alone does not eliminate the legacy local ingress.
+
 - Experimental reviewed relay-to-routing-gateway topology via `gateway_ref`, sharing the gateway's Reality inbound and restricting its relay ingress to the last hop. Use `meridian relay add --gateway GATEWAY` for a single hop; the setup wizard does not yet create this topology. Direct gateway access remains the default. With reviewed `relay_only: true` on a gateway, the direct VPN listener route and subscription endpoint are removed, while the loopback inbound remains reachable through source-restricted relay ingress. Requires hardening and at least one gateway-targeted relay; this does not close the panel or exit endpoints.
 
 - Experimental `reality_xhttp: true` on a relay-only routing gateway (reviewed fleet import) switches its client-facing Reality entry and relay subscription endpoints to XHTTP without Vision. The transport path is generated and retained privately. Exit routes and TCP Reality bridges are unchanged; clients must refresh subscriptions after switching. Stash and sing-box omit this entry.
