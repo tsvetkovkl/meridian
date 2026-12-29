@@ -28,6 +28,7 @@ from meridian.core.inputs import (
     PortValue,
     ServerReferenceValue,
     SshUserValue,
+    validate_optional_transport_path_value,
 )
 from meridian.core.models import CoreModel
 from meridian.core.owner_contact import OwnerContactSettings
@@ -160,9 +161,17 @@ class InboundPayload(CoreModel):
     reality_dest_port: int = Field(default=0, ge=0, le=65535, exclude_if=lambda port: not port)
     # That server reads a PROXY header (the fleet forwards client IPs), so Reality sends one.
     reality_dest_proxy: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
+    # Opt-in client transport: Reality over XHTTP instead of TCP + Vision.
+    reality_xhttp: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
 
     @model_validator(mode="after")
     def validate_reality_names(self) -> InboundPayload:
+        if self.reality_xhttp:
+            if self.protocol != "reality" or self.purpose != "client":
+                raise ValueError("XHTTP over Reality requires a Reality client inbound.")
+            path = validate_optional_transport_path_value(self.path)
+            if not path or self.path not in {path, f"/{path}"}:
+                raise ValueError("XHTTP over Reality requires a canonical, non-empty transport path.")
         if self.protocol != "reality":
             if self.reality_server_names:
                 raise ValueError("Only Reality Inbounds can declare accepted Reality server names.")

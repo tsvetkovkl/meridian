@@ -9,7 +9,7 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from meridian.compiler import compile_topology
-from meridian.compiler.models import NodeWorkloadPayload
+from meridian.compiler.models import ConfigProfilePayload, NodeWorkloadPayload
 from meridian.config import XRAY_SHA256
 from meridian.control.models import users_resource_id
 from meridian.reconciler.agent_spec import CORE_API_PORT, build_node_spec, managed_inbounds
@@ -36,6 +36,17 @@ def test_managed_inbounds_carry_vision_only_on_reality() -> None:
         "xhttp": ("vless", ""),
         "hysteria2": ("hysteria2", ""),
     }
+
+
+def test_reality_xhttp_managed_users_do_not_receive_vision_flow() -> None:
+    payload = _profile().model_dump()
+    selected = next(inbound for inbound in payload["inbounds"] if inbound["protocol"] == "reality")
+    selected.update(reality_xhttp=True, path="private/path")
+    profile = ConfigProfilePayload.model_validate(payload)
+    inbounds = managed_inbounds(profile)
+
+    assert next(inbound for inbound in inbounds if inbound.tag == selected["tag"]).protocol == "vless"
+    assert all(not inbound.flow for inbound in inbounds)
 
 
 def test_core_unit_restarts_on_users_and_every_pin() -> None:

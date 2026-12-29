@@ -279,17 +279,20 @@ def _render_inbound_body(
         }
         if inbound.reality_dest_proxy:
             reality["xver"] = 1
+        reality_stream: dict[str, Any] = {
+            "network": "xhttp" if inbound.reality_xhttp else "tcp",
+            "security": "reality",
+            "realitySettings": reality,
+        }
+        if inbound.reality_xhttp:
+            reality_stream["xhttpSettings"] = {"mode": "packet-up", "path": _absolute_path(inbound.path)}
         return {
             "tag": inbound.tag,
             "protocol": "vless",
             "listen": listen_address,
             "port": inbound.listen_port,
             "settings": {"clients": [], "decryption": "none"},
-            "streamSettings": {
-                "network": "tcp",
-                "security": "reality",
-                "realitySettings": reality,
-            },
+            "streamSettings": reality_stream,
         }
     if inbound.protocol == "xhttp":
         settings: dict[str, Any] = {"mode": "packet-up"}

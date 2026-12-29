@@ -42,7 +42,7 @@ def managed_inbounds(profile: ConfigProfilePayload, *, profiles: bool = False) -
             inbound_ref=ref if profiles else "",
             tag=inbound.tag,
             protocol="hysteria2" if inbound.protocol == "hysteria2" else "vless",
-            flow=_VISION if inbound.protocol == "reality" else "",
+            flow=_VISION if inbound.protocol == "reality" and not inbound.reality_xhttp else "",
         )
         for ref, inbound in zip(profile.inbound_refs, profile.inbounds, strict=True)
         if inbound.purpose != "bridge"

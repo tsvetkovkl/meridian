@@ -131,6 +131,73 @@ def test_renders_exact_reviewed_protocols_and_paths() -> None:
     assert [outbound["tag"] for outbound in config["outbounds"]] == ["direct", "block"]
 
 
+def test_reality_xhttp_is_opt_in_and_keeps_reality_security() -> None:
+    profile = _profile()
+    baseline = render_workload_config(profile, reality_keys=_keys())["inbounds"][0]["streamSettings"]
+    assert baseline["network"] == "tcp"
+    assert "xhttpSettings" not in baseline
+    assert "reality_xhttp" not in profile.inbounds[0].model_dump()
+
+    payload = profile.model_dump()
+    payload["inbounds"][0].update(reality_xhttp=True, path="private/path", trust_forwarded_ip=True)
+    reviewed = ConfigProfilePayload.model_validate(payload)
+    stream = render_workload_config(reviewed, reality_keys=_keys())["inbounds"][0]["streamSettings"]
+
+    assert stream["network"] == "xhttp"
+    assert stream["security"] == "reality"
+    assert stream["realitySettings"] == baseline["realitySettings"]
+    assert stream["xhttpSettings"] == {"mode": "packet-up", "path": "/private/path"}
+    assert stream["sockopt"] == {"acceptProxyProtocol": True}
+    assert reviewed.inbounds[0].model_dump()["reality_xhttp"] is True
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        {"protocol": "xhttp"},
+        {"purpose": "bridge"},
+        {"purpose": "relay"},
+        {"path": ""},
+        {"path": "../escape"},
+        {"path": "//not-canonical"},
+    ],
+)
+def test_reality_xhttp_rejects_unsupported_inbounds(invalid: dict[str, str]) -> None:
+    payload = _profile().inbounds[0].model_dump()
+    payload.update(reality_xhttp=True, path="private/path")
+    payload.update(invalid)
+
+    with pytest.raises(ValueError):
+        InboundPayload.model_validate(payload)
+
+
+def test_reality_xhttp_config_passes_real_xray_validation(xray_binary: Path, tmp_path: Path) -> None:
+    import base64
+
+    keys = RealityKeyBinding(
+        public_key=base64.urlsafe_b64encode(b"\x22" * 32).rstrip(b"=").decode(),
+        private_key=base64.urlsafe_b64encode(b"\x11" * 32).rstrip(b"=").decode(),
+        short_id="0123456789abcdef",
+    )
+    payload = _profile().model_dump()
+    payload["inbounds"][0].update(reality_xhttp=True, path="private/path")
+    profile = ConfigProfilePayload.model_validate(payload)
+    config = render_workload_config(profile, reality_keys=keys)
+    config["inbounds"] = [config["inbounds"][0]]
+    config["inbounds"][0]["settings"]["clients"] = [{"id": "11111111-1111-4111-8111-111111111111"}]
+
+    cfg_path = tmp_path / "reality-xhttp.json"
+    cfg_path.write_text(json.dumps(config), encoding="utf-8")
+    result = subprocess.run(
+        [str(xray_binary), "run", "-test", "-c", str(cfg_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_hysteria2_hides_quic_behind_a_stable_salamander_password() -> None:
     from meridian.xray_workload import salamander_password
 
