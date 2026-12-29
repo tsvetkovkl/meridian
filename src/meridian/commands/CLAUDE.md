@@ -1,5 +1,6 @@
 # commands — One module per subcommand
 ## Design decisions
+- `check --mtu-to` is a source-side check between saved fleet peers; `--mtu-preview` inspects a candidate route instead of sending size probes. Neither talks to the panel or applies settings.
 - `panel --tunnel --open` starts the browser only after the verified SSH proxy and owner status are ready; a browser failure does not close the tunnel.
 - CLI registration parses flags and delegates to command modules; client registration lives in `cli_client.py`.
 - Fleet commands edit topology and use `_helpers.apply_reviewed_intent()` with the reviewed hash. Operator-owned service edits never apply topology.

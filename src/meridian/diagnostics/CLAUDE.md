@@ -1,6 +1,7 @@
 # diagnostics — Reusable server health checks
 
 ## Design decisions
+**Peer route review** — a candidate IPv4 /32 MTU/MSS route needs complete JSON evidence, a single ordinary default route and no exact route or custom policy rules. Preview is read-only; its fingerprint is not permission to apply.
 **One result contract** — every reported check is a core `VerificationCheck`; SSH primitives return frozen `CheckResult`, lifted with `evidence.check_from_result()`.
 **No CLI rendering** — checks return data and never import console, Rich, or Typer; commands own output.
 **I/O follows perspective** — server health runs through a `ServerConnection`; external checks use bounded sockets and argv-only subprocesses.

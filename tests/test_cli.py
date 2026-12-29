@@ -556,3 +556,26 @@ def test_mtu_check_rejects_invalid_combinations(args) -> None:
     result = runner.invoke(app, args)
     assert result.exit_code == 2
     assert "--mtu-to" in _strip_ansi(result.output)
+
+
+@pytest.mark.parametrize("args", [
+    ["check", "gateway", "--mtu-preview", "1450"],
+    ["check", "gateway", "--mtu-to", "exit", "--mtu-preview", "1279"],
+    ["check", "gateway", "--mtu-to", "exit", "--mtu-preview", "1501"],
+    ["check", "gateway", "--mtu-to", "exit", "--mtu-preview", "abcd"],
+])
+def test_peer_route_preview_invalid_input(args) -> None:
+    result = runner.invoke(app, args)
+    assert result.exit_code == 2
+
+
+def test_peer_route_preview_dispatch(monkeypatch) -> None:
+    called = []
+
+    def record(target, **kwargs):
+        called.append((target, kwargs["mtu_to"], kwargs["mtu_preview"]))
+
+    monkeypatch.setattr("meridian.commands.health.run", record)
+    result = runner.invoke(app, ["check", "gateway", "--mtu-to", "exit", "--mtu-preview", "1450"])
+    assert result.exit_code == 0, result.output
+    assert called == [("gateway", "exit", "1450")]

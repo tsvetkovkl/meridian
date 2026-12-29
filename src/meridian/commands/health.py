@@ -53,6 +53,7 @@ from meridian.diagnostics.exit_dns import check_exit_dns
 from meridian.diagnostics.mtu_probe import peer_ipv4
 from meridian.diagnostics.network import resolve_hostname
 from meridian.diagnostics.path_mtu import check_path_mtu
+from meridian.diagnostics.peer_route_review import check_peer_route_review, parse_review_mtu
 from meridian.diagnostics.preflight import collect_preflight
 from meridian.host_runtime import (
     AGENT_UNIT,
@@ -81,6 +82,7 @@ def run(
     ai: bool = False,
     repair: bool = False,
     mtu_to: str = "",
+    mtu_preview: str = "",
     yes: bool = False,
 ) -> None:
     """Check one server (or the whole fleet) and exit 0 / 4 findings / 3 inconclusive."""
@@ -89,6 +91,15 @@ def run(
     except ValueError as exc:
         with error_context("check"):
             fail(str(exc), hint_type="user")
+    preview_mtu: int | None = None
+    if mtu_preview:
+        with error_context("check"):
+            if not mtu_to:
+                fail("--mtu-preview requires --mtu-to and a source server", hint_type="user")
+            try:
+                preview_mtu = parse_review_mtu(mtu_preview)
+            except ValueError as exc:
+                fail(str(exc), hint_type="user")
     if mtu_to and (not target or repair or yes or sni or domain):
         with error_context("check"):
             fail(
@@ -119,7 +130,11 @@ def run(
     with error_context("check", timer=operation.timer):
         cluster = load_cluster()
         if mtu_to:
-            reports = [_mtu_report(cluster, registry, target, mtu_to, user=user, port=parsed_ssh_port)]
+            reports = [
+                _mtu_report(
+                    cluster, registry, target, mtu_to, user=user, port=parsed_ssh_port, preview_mtu=preview_mtu
+                )
+            ]
         else:
             reports = _collect(cluster, registry, target, user=user, port=parsed_ssh_port, sni=sni, domain=domain)
     result = combine_health_reports(reports)
@@ -145,15 +160,25 @@ def run(
 
 
 def _mtu_report(
-    cluster: ClusterConfig, registry: ServerRegistry, target: str, peer: str, *, user: str, port: int
+    cluster: ClusterConfig,
+    registry: ServerRegistry,
+    target: str,
+    peer: str,
+    *,
+    user: str,
+    port: int,
+    preview_mtu: int | None = None,
 ) -> HealthReport:
     intent = cluster.topology_intent
     source = registry.find(target)
     destination = registry.find(peer)
     refs = fleet_server_refs(intent) if intent is not None else []
     if (
-        intent is None or source is None or destination is None
-        or source.id not in refs or destination.id not in refs
+        intent is None
+        or source is None
+        or destination is None
+        or source.id not in refs
+        or destination.id not in refs
     ):
         fail("--mtu-to requires two saved servers in the selected fleet", hint_type="user")
     if source.id == destination.id or source.host == destination.host:
@@ -164,7 +189,9 @@ def _mtu_report(
         fail("--mtu-to currently requires a saved peer with a unicast IPv4 address", hint_type="user")
     _announce(source)
     conn = connection_for_entry(source, user=user, port=port)
-    check = check_path_mtu(conn, address)
+    check = (
+        check_path_mtu(conn, address) if preview_mtu is None else check_peer_route_review(conn, address, preview_mtu)
+    )
     return health_report(
         f"{source.name or source.host} -> {destination.name or destination.host}",
         "server",

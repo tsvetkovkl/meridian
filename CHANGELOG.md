@@ -8,6 +8,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- `meridian check SOURCE --mtu-to PEER --mtu-preview MTU` reviews a candidate peer-specific IPv4 route without modifying it. Existing exact routes, policy routing and ambiguous default routes refuse rather than being overwritten; the preview includes a deterministic fingerprint, not apply authorization.
+
 - `meridian check SOURCE --mtu-to PEER` runs an opt-in, read-only IPv4 path MTU diagnostic between saved fleet servers through the source SSH connection. Includes IPv4-mapped TCP socket evidence and the existing JSON verification contract; no panel or route changes required.
 
 - Development-only `scripts/diagnose_mtu.py SOURCE DESTINATION` collects per-peer IPv4 route and TCP MTU/MSS evidence and runs bounded DF echo probes with small-packet controls over SSH. It reports unavailable or mixed evidence separately from possible size-dependent loss, makes no persistent changes, and does not infer filtering or automatically lower MTU.
