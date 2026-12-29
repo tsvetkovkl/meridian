@@ -8,11 +8,11 @@ _RENDERER_MANIFEST = {
     "schema": "meridian.renderer-contract/v1",
     "compiler": COMPILER_VERSION,
     "agent-runtime": "capacity-telemetry-v13",
-    "agent-spec": "reality-xhttp-v6",
+    "agent-spec": "reality-xhttp-bridge-v7",
     "control-subscriptions": "reality-xhttp-v12",
     "control-commands": "cut-off-disclosures-v8",
     "pwa": "telegram-web-proxy-v9",
-    "control-service": "reality-xhttp-v73",
+    "control-service": "reality-xhttp-bridge-v74",
     "control-api": "reality-xhttp-v56",
     "control-ui": "xray-json-suffix-v80",
     "firewall": "ufw-comment-v2",
@@ -20,7 +20,7 @@ _RENDERER_MANIFEST = {
     "realm": "neutral-systemd-musl-v3",
     "web-proxy": "telemt-web-v2",
     "server-baseline": "lean-packages-v4",
-    "xray-workload": "reality-xhttp-v11",
+    "xray-workload": "reality-xhttp-bridge-v12",
 }
 
 RENDERER_CONTRACT = "meridian.renderer-contract/v1@sha256:" + canonical_hash(_RENDERER_MANIFEST)

@@ -53,6 +53,8 @@ def compile_gateway_routing(intent: SetupIntent, gateway: RoutingGatewayIntent) 
             target_port=0,
             target_sni=_exit_reality_path(intent, exit_ref).reality_sni,
             target_fingerprint=_exit_reality_path(intent, exit_ref).fingerprint,
+            reality_xhttp=gateway.bridge_transport == "xhttp",
+            path=bridge_transport_path(gateway.id, exit_ref) if gateway.bridge_transport == "xhttp" else "",
         )
         for exit_ref in target_exits
     )
@@ -114,6 +116,11 @@ def service_user_id(gateway_ref: str, exit_ref: str) -> str:
 def edge_outbound_tag(gateway_ref: str, exit_ref: str) -> str:
     digest = hashlib.sha256(edge_id(gateway_ref, exit_ref).encode("utf-8")).hexdigest()[:16]
     return f"meridian-edge-{digest}"
+
+
+def bridge_transport_path(gateway_ref: str, exit_ref: str) -> str:
+    """Stable private edge path; authentication remains the unique bridge credential."""
+    return hashlib.sha256(f"bridge-xhttp:{edge_id(gateway_ref, exit_ref)}".encode()).hexdigest()[:32]
 
 
 def pool_balancer_tag(gateway_ref: str, pool_ref: str) -> str:

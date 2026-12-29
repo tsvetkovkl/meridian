@@ -126,7 +126,7 @@ def _with_bridge_clients(
     """Render the profile, giving each gateway bridge its one client (the gateway's edge)."""
     config = render_workload_config(profile, reality_keys=reality_keys, service_credentials=service_credentials)
     bridges = {
-        inbound.tag: ref
+        inbound.tag: (ref, "" if inbound.reality_xhttp else _VISION)
         for ref, inbound in zip(profile.inbound_refs, profile.inbounds, strict=True)
         if inbound.purpose == "bridge"
     }
@@ -138,7 +138,12 @@ def _with_bridge_clients(
             **inbound,
             "settings": {
                 **inbound["settings"],
-                "clients": [{"id": bridge_client_uuid(reality_keys, bridges[inbound["tag"]]), "flow": _VISION}],
+                "clients": [
+                    {
+                        "id": bridge_client_uuid(reality_keys, bridges[inbound["tag"]][0]),
+                        "flow": bridges[inbound["tag"]][1],
+                    }
+                ],
             },
         }
         if inbound["tag"] in bridges

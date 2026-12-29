@@ -77,6 +77,12 @@ def compile_topology(
     deployment_contract: DeploymentContract | None = None,
 ) -> ResourcePlan:
     """Compile complete setup intent without network, filesystem, or randomness."""
+    if any(
+        gateway.bridge_transport == "xhttp"
+        and (intent.control.backend != "meridian" or not intent.harden or not gateway.relay_only)
+        for gateway in intent.routing_gateways
+    ):
+        raise TopologyCompileError("XHTTP bridge transport requires a hardened Meridian relay-only gateway.")
     validate_profile_backend(intent)
     validate_delivery_backend(intent)
     reviewed_contract = deployment_contract if deployment_contract is not None else DeploymentContract()
@@ -144,7 +150,8 @@ def compile_topology(
     bridge_ports: dict[tuple[str, str], int] = {}
     exits_by_id = {exit_.id: exit_ for exit_ in intent.exits}
     for plan in gateway_plans.values():
-        for target_exit_ref in plan.target_exit_refs:
+        for outbound in plan.service_outbounds:
+            target_exit_ref = outbound.target_workload_ref
             target = exits_by_id[target_exit_ref]
             port = ports.auxiliary_tcp(
                 target.server_ref,
@@ -176,6 +183,8 @@ def compile_topology(
                         reality_sni=reality_path.reality_sni,
                         reality_server_names=[reality_path.reality_sni],
                         reality_dest_port=_decoy_port(self_steal.get(target_exit_ref)),
+                        reality_xhttp=outbound.reality_xhttp,
+                        path=outbound.path,
                     ),
                     firewall_id,
                 )

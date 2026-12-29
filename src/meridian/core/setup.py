@@ -26,6 +26,7 @@ from meridian.core.server_allowances import ServerMetadata
 from meridian.core.telegram_web_proxy import TelegramWebProxyIntent
 from meridian.core.topology import (
     AccessIntent,
+    BridgeTransport,
     ControlPlaneIntent,
     DeliveryIntent,
     EgressOverrideIntent,
@@ -95,6 +96,7 @@ class SetupGatewayRole(CoreModel):
     relay_only: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
     reality_xhttp: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
     reality_xhttp_path: OptionalTransportPathValue = Field(default="", exclude_if=lambda value: not value)
+    bridge_transport: BridgeTransport = Field(default="tcp", exclude_if=lambda value: value == "tcp")
 
     @model_validator(mode="after")
     def validate_entry_transport(self) -> Self:
@@ -136,7 +138,7 @@ class SetupRoleSelection(CoreModel):
                     raise ValueError(f"Relay {relay.id} must inherit its routing gateway's Reality SNI.")
         relay_targets = {relay.gateway_ref for relay in self.transparent_relays if relay.gateway_ref}
         for gateway in self.routing_gateways:
-            if gateway.reality_xhttp and self.control.backend != "meridian":
+            if (gateway.reality_xhttp or gateway.bridge_transport == "xhttp") and self.control.backend != "meridian":
                 raise ValueError("XHTTP over Reality requires the Meridian control backend.")
             if gateway.relay_only and gateway.id not in relay_targets:
                 raise ValueError(f"Relay-only gateway {gateway.id} requires at least one relay targeting it.")
@@ -270,6 +272,7 @@ class SetupDraft(CoreModel):
                     relay_only=gateway.relay_only,
                     reality_xhttp=gateway.reality_xhttp,
                     reality_xhttp_path=gateway.reality_xhttp_path,
+                    bridge_transport=gateway.bridge_transport,
                 )
                 for gateway in intent.routing_gateways
             ],
@@ -420,6 +423,7 @@ class SetupDraft(CoreModel):
                 relay_only=gateway.relay_only,
                 reality_xhttp=gateway.reality_xhttp,
                 reality_xhttp_path=gateway.reality_xhttp_path,
+                bridge_transport=gateway.bridge_transport,
             )
             for gateway in self.roles.routing_gateways
         ]

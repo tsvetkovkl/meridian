@@ -161,14 +161,14 @@ class InboundPayload(CoreModel):
     reality_dest_port: int = Field(default=0, ge=0, le=65535, exclude_if=lambda port: not port)
     # That server reads a PROXY header (the fleet forwards client IPs), so Reality sends one.
     reality_dest_proxy: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
-    # Opt-in client transport: Reality over XHTTP instead of TCP + Vision.
+    # Opt-in client or private bridge transport: Reality over XHTTP instead of TCP + Vision.
     reality_xhttp: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
 
     @model_validator(mode="after")
     def validate_reality_names(self) -> InboundPayload:
         if self.reality_xhttp:
-            if self.protocol != "reality" or self.purpose != "client":
-                raise ValueError("XHTTP over Reality requires a Reality client inbound.")
+            if self.protocol != "reality" or self.purpose not in {"client", "bridge"}:
+                raise ValueError("XHTTP over Reality requires a Reality client or bridge inbound.")
             path = validate_optional_transport_path_value(self.path)
             if not path or self.path not in {path, f"/{path}"}:
                 raise ValueError("XHTTP over Reality requires a canonical, non-empty transport path.")
@@ -202,6 +202,17 @@ class ServiceOutboundSpec(CoreModel):
     target_port: int
     target_sni: str
     target_fingerprint: TlsFingerprint = DEFAULT_TLS_FINGERPRINT
+    reality_xhttp: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
+    path: str = Field(default="", exclude_if=lambda value: not value)
+
+    @model_validator(mode="after")
+    def validate_transport(self) -> ServiceOutboundSpec:
+        path = validate_optional_transport_path_value(self.path)
+        if self.reality_xhttp != bool(path) or (path and self.path not in {path, f"/{path}"}):
+            raise ValueError("Only XHTTP service outbounds require a canonical, non-empty transport path.")
+        if not self.reality_xhttp and self.path:
+            raise ValueError("TCP service outbounds cannot have a transport path.")
+        return self
 
 
 class EgressBalancerSpec(CoreModel):

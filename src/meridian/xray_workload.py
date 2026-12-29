@@ -398,15 +398,20 @@ def _render_service_outbound(
                         {
                             "id": credential.vless_uuid,
                             "encryption": "none",
-                            "flow": "xtls-rprx-vision",
+                            "flow": "" if edge.reality_xhttp else "xtls-rprx-vision",
                         }
                     ],
                 }
             ]
         },
         "streamSettings": {
-            "network": "tcp",
+            "network": "xhttp" if edge.reality_xhttp else "tcp",
             "security": "reality",
+            **(
+                {"xhttpSettings": {"mode": "packet-up", "path": _absolute_path(edge.path)}}
+                if edge.reality_xhttp
+                else {}
+            ),
             "realitySettings": {
                 "fingerprint": edge.target_fingerprint,
                 "serverName": edge.target_sni,

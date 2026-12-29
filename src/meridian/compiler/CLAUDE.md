@@ -17,7 +17,7 @@
 **Server metadata stays out of workloads** — declared allowances compile into the service-settings payload only.
 ## What's done well
 - Ports, tags, listener routes, and dependency order are deterministic; Realm hops are emitted downstream-first.
-- Gateway-targeted relays use a dedicated source-restricted ingress and the gateway's existing Reality authentication inbound, not an exit bridge. Relay-only gateways omit the direct host and public SNI route while preserving the control service. Opt-in XHTTP over Reality changes only that client inbound and its relay endpoints; gateway-to-exit bridges remain TCP Reality with Vision.
+- Gateway-targeted relays use a dedicated source-restricted ingress and the gateway's existing Reality authentication inbound, not an exit bridge. Relay-only gateways omit the direct host and public SNI route while preserving the control service. Opt-in XHTTP over Reality changes only that client inbound and its relay endpoints; gateway-to-exit bridges independently select TCP Reality with Vision (default) or XHTTP Reality without Vision. Both ends share a deterministic edge path and retain the private bridge identity, source firewall and port.
 - Every unique server has one baseline resource, and every server mutation depends on it.
 - **One camouflage per Reality inbound** — a relay whose SNI differs from its exit gets its own loopback inbound imitating that SNI, so probes never see the exit's certificate.
 - **Fingerprints never mix in a health-checked group** — copies carry `ALT_FINGERPRINT_TAG` and get their own groups (TSPU escalates when one server's fingerprint changes); sing-box skips them.

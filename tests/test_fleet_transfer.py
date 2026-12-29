@@ -397,6 +397,17 @@ def test_gateway_xhttp_document_generates_and_retains_a_private_path(registry: S
     parsed = parse_fleet_document(exported)
     assert intent_from_document(parsed, updated, registry) == updated
 
+    # Changing just the private bridge keeps the published entry transport and token intact.
+    parsed["routing_gateways"][0]["bridge_transport"] = "xhttp"
+    bridged = intent_from_document(parsed, updated, registry)
+    assert bridged.routing_gateways[0].reality_xhttp_path == path
+    assert [change_line(change) for change in intent_changes(updated, bridged)] == [
+        "~ gateway-a bridge_transport tcp -> xhttp"
+    ]
+    assert intent_from_document(parse_fleet_document(_document_text(registry, bridged)), bridged, registry) == bridged
+    parsed["routing_gateways"][0]["bridge_transport"] = "tcp"
+    assert intent_from_document(parsed, bridged, registry) == updated
+
     parsed["routing_gateways"][0]["reality_xhttp_path"] = "manual-path"
     with pytest.raises(CoreInputError, match="gateway transport path"):
         intent_from_document(parsed, updated, registry)

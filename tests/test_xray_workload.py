@@ -155,7 +155,6 @@ def test_reality_xhttp_is_opt_in_and_keeps_reality_security() -> None:
     "invalid",
     [
         {"protocol": "xhttp"},
-        {"purpose": "bridge"},
         {"purpose": "relay"},
         {"path": ""},
         {"path": "../escape"},

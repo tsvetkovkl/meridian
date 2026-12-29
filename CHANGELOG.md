@@ -12,6 +12,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 - Experimental `reality_xhttp: true` on a relay-only routing gateway (reviewed fleet import) switches its client-facing Reality entry and relay subscription endpoints to XHTTP without Vision. The transport path is generated and retained privately. Exit routes and TCP Reality bridges are unchanged; clients must refresh subscriptions after switching. Stash and sing-box omit this entry.
 
+- Experimental `bridge_transport: xhttp` on a hardened relay-only Meridian gateway independently switches its private gateway-to-exit edges to VLESS + XHTTP + REALITY. The default `tcp` retains Vision. Both bridge ends retain their existing identities, credentials, ports and source firewall rules; public exit profiles and gateway client subscriptions are unchanged. Switching the two nodes can briefly interrupt foreign traffic.
+
 ## [4.0.5] - 2026-12-28
 
 ### Fixed

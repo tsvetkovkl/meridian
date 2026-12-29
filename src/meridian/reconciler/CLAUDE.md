@@ -29,7 +29,7 @@
 - **Unavailable evidence is not drift** — only completed inspections prove absence; pass each SSH read through `require_available_evidence()`, since a lost `systemctl is-active` once read as a dead agent and re-keyed a healthy node.
 - **Unbound dependencies are pending, not lost evidence** — raise `UnboundDependencyError`; `plan` shows dependents as `recheck` (exit 2), other observation failures stay unavailable (exit 3).
 - **Endpoint observation compares the typed enabled flag**, so an apply restores an API-disabled entry.
-- **Always render Reality `minClientVer`** — newer Xray otherwise rejects Mihomo and sing-box clients, and Meridian's own Xray-based `test` never notices. Server inbounds sniff route-only, so destinations are never rewritten.
+- **Always render Reality `minClientVer`** — newer Xray otherwise rejects Mihomo and sing-box clients, and Meridian's own Xray-based `test` never notices. Server inbounds sniff route-only, so destinations are never rewritten. XHTTP bridge clients omit Vision on both ends, retaining one derived UUID outside managed user grants.
 - **One TLS output path per Host, one stream owner per listener.**
 - **Normalize asynchronous observations** — compare UFW rules as `shlex` tokens and read Realm's version before feature suffixes.
 - **A failed postcondition names its predicate** — drivers put plain `mismatches` on the observation (never file contents, which carry secret paths). After an nginx reload, wait for the listener: new ports open shortly after `reload` returns.

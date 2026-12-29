@@ -1340,7 +1340,7 @@
         "allowance_bytes": {
           "anyOf": [
             {
-              "maximum": 9223372036854775807,
+              "maximum": 9223372036854776000,
               "minimum": 1,
               "type": "integer"
             },
@@ -1551,6 +1551,15 @@
           "minLength": 1,
           "pattern": "^[a-z0-9][a-z0-9_-]*$",
           "title": "Bridge Path Ref",
+          "type": "string"
+        },
+        "bridge_transport": {
+          "default": "tcp",
+          "enum": [
+            "tcp",
+            "xhttp"
+          ],
+          "title": "Bridge Transport",
           "type": "string"
         },
         "id": {

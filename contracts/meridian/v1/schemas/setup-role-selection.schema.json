@@ -188,6 +188,15 @@
           "title": "Bridge Path Ref",
           "type": "string"
         },
+        "bridge_transport": {
+          "default": "tcp",
+          "enum": [
+            "tcp",
+            "xhttp"
+          ],
+          "title": "Bridge Transport",
+          "type": "string"
+        },
         "id": {
           "maxLength": 48,
           "minLength": 1,
