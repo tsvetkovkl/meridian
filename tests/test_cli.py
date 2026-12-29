@@ -322,11 +322,19 @@ class TestCommandDispatch:
             "yes": True,
         }
 
-    def test_bare_deploy_asks_for_a_server_and_gives_up_without_one(self) -> None:
+    def test_bare_deploy_asks_for_a_server_and_gives_up_without_one(self, monkeypatch, tmp_home) -> None:
+        prompts: list[str] = []
 
-        result = runner.invoke(app, ["deploy"], input="\n\n\n")
+        def empty_answer(message: str) -> str:
+            prompts.append(message)
+            return ""
+
+        # The real prompt reads /dev/tty, not CliRunner's simulated stdin.
+        monkeypatch.setattr("meridian.commands.deploy.prompt", empty_answer)
+        result = runner.invoke(app, ["deploy"])
 
         assert result.exit_code == 2
+        assert len(prompts) == 3
         assert "No server IP given" in _strip_ansi(result.output)
 
     def test_deploy_accepts_command_json_and_events(self, monkeypatch) -> None:
