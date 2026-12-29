@@ -10,6 +10,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 - Experimental reviewed relay-to-routing-gateway topology via `gateway_ref`, sharing the gateway's Reality inbound and restricting its relay ingress to the last hop. Use `meridian relay add --gateway GATEWAY` for a single hop; the setup wizard does not yet create this topology. Direct gateway access remains the default. With reviewed `relay_only: true` on a gateway, the direct VPN listener route and subscription endpoint are removed, while the loopback inbound remains reachable through source-restricted relay ingress. Requires hardening and at least one gateway-targeted relay; this does not close the panel or exit endpoints.
 
+## [4.0.5] - 2026-12-28
+
+### Fixed
+
+- The `/xray-json` links shown by `meridian client show NAME --connections` now serve the same subscription as `/json` and `/v2ray-json`. You can preview any of these suffixes without specifying `--user-agent` ([#185](https://github.com/getmeridian/meridian/issues/185)).
+
 ## [4.0.4] - 2026-12-22
 
 ### Fixed
