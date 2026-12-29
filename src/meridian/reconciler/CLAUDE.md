@@ -1,5 +1,6 @@
 # reconciler — Declarative plan / apply engine
 ## Design decisions
+- **Peer MTU guard is pure** — peer-route add requires a fresh matching review; rollback requires a recorded owner fingerprint and an exact plain main-table /32 route. Unknown, foreign and changed routes refuse. The guard does not execute commands or establish ownership: a future driver must provide source-host serialization, durable ownership evidence and independent timed rollback before wiring mutations into apply. Never treat a preview fingerprint alone as an ownership record.
 - **App rules share settings observation** — the service-settings driver applies and compares the full typed ordered list, preserving request-free intent and unchanged default payloads.
 - **Checkpointed apply** — `resource_executor.py` re-observes every immutable compiler action, persists each transition, and cuts over a generation only after all dependencies and postconditions succeed.
 - **Fenced applies** — compare-and-swap fleet, generation, plan and lease for the whole apply. Behind copies refuse; ahead copies heal lost commits. Once available, the service owns the fence and records each revision.

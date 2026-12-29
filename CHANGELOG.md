@@ -8,6 +8,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Internal peer-route reconciliation guards construct only reviewed IPv4 /32 add/delete argument vectors and refuse stale reviews, foreign routes and incomplete ownership evidence. Not yet connected to topology apply; no server behavior changes.
+
 - `meridian check SOURCE --mtu-to PEER --mtu-preview MTU` reviews a candidate peer-specific IPv4 route without modifying it. Existing exact routes, policy routing and ambiguous default routes refuse rather than being overwritten; the preview includes a deterministic fingerprint, not apply authorization.
 
 - `meridian check SOURCE --mtu-to PEER` runs an opt-in, read-only IPv4 path MTU diagnostic between saved fleet servers through the source SSH connection. Includes IPv4-mapped TCP socket evidence and the existing JSON verification contract; no panel or route changes required.
