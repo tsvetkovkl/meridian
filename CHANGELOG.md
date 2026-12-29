@@ -14,6 +14,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 - Experimental `bridge_transport: xhttp` on a hardened relay-only Meridian gateway independently switches its private gateway-to-exit edges to VLESS + XHTTP + REALITY. The default `tcp` retains Vision. Both bridge ends retain their existing identities, credentials, ports and source firewall rules; public exit profiles and gateway client subscriptions are unchanged. Switching the two nodes can briefly interrupt foreign traffic.
 
+- Prepare a separate local-only TLS administration ingress on a Unix socket for SSH forwarding. Public administration and subscription routes remain unchanged during this rollout stage.
+
 ## [4.0.5] - 2026-12-28
 
 ### Fixed
