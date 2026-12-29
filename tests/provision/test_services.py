@@ -15,6 +15,7 @@ from meridian.provision.nginx_render import (
     render_nginx_http_config,
     render_nginx_ip_config,
     render_nginx_stream_config,
+    render_private_admin_ingress,
 )
 from meridian.provision.steps import ProvisionContext
 from meridian.provision.tls import IssueTLSCert
@@ -225,8 +226,15 @@ def test_https_block_serves_only_nginx_generated_errors(config: str) -> None:
 
 def test_ip_mode_port_80_only_serves_acme_challenges() -> None:
     cfg = CONFIGS["ip"]
-    assert "return 403" in cfg.split("listen 80")[1]
-    assert cfg.count("server_tokens off") == 2
+    private = render_private_admin_ingress(_IP["server_ip"], _IP["service_base_path"], _IP["service_port"])
+    assert cfg.endswith(private)
+    public = cfg.removesuffix(private)
+    http = public.split("listen 80;", 1)[1]
+    assert "return 403" in http
+    assert "location /.well-known/acme-challenge/" in http
+    assert "proxy_pass" not in http
+    assert public.count("server_tokens off") == 2
+    assert private.count("server_tokens off") == 1
 
 
 def test_internal_https_server_redirects_relatively_so_browsers_stay_on_443() -> None:
