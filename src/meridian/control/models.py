@@ -659,6 +659,7 @@ class ServiceConfig(CoreModel):
     listen_host: str = "127.0.0.1"
     listen_port: int = Field(default=3000, ge=1, le=65535)
     state_dir: str = "/var/lib/ctld"
+    disable_legacy_uuid_links: bool = Field(default=False, exclude_if=lambda disabled: not disabled)
     public_path: str = Field(
         default="",
         pattern=r"^(?:/[A-Za-z0-9_-]{1,128})?$",

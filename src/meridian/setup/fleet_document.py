@@ -143,6 +143,7 @@ def intent_from_document(document: dict[str, Any], current: SetupIntent, registr
     # An export from before private ingress existed must never reopen administration.
     if isinstance(control := data.get("control"), dict):
         control.setdefault("private_admin_only", current.control.private_admin_only)
+        control.setdefault("disable_legacy_uuid_links", current.control.disable_legacy_uuid_links)
     _carry_transport_paths(data, current)
     _carry_gateway_transport_paths(data, current)
     _carry_web_proxy_base_paths(data, current)

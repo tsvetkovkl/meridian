@@ -144,6 +144,7 @@ def to_meridian_backend(builder: PlanBuilder, intent: SetupIntent) -> PlanBuilde
                     public_hostname=payload.public_hostname,
                     internal_https_port=payload.internal_https_port,
                     private_admin_only=intent.control.private_admin_only,
+                    disable_legacy_uuid_links=intent.control.disable_legacy_uuid_links,
                 ),
                 [logical_id],
             )

@@ -96,6 +96,7 @@ class ControlPlaneIntent(CoreModel):
     # Meridian's own control service and node agent (#95); "remnawave" survives only until `meridian migrate`.
     backend: ControlBackend = Field(default="meridian", exclude_if=lambda backend: backend == "meridian")
     private_admin_only: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
+    disable_legacy_uuid_links: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
 
 
 class ProtocolPathIntent(CoreModel):
@@ -457,6 +458,8 @@ class SetupIntent(CoreModel):
     def validate_references(self) -> Self:
         if self.control.private_admin_only and (self.control.backend != "meridian" or not self.harden):
             raise ValueError("Private administration requires a hardened Meridian control server.")
+        if self.control.disable_legacy_uuid_links and self.control.backend != "meridian":
+            raise ValueError("Disabling legacy UUID links requires a Meridian control server.")
         profile_ids = [profile.id for profile in self.access_profiles]
         if len(profile_ids) != len(set(profile_ids)):
             raise ValueError("Access profile names must be unique.")

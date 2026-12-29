@@ -36,9 +36,12 @@ def packaged_assets() -> PwaAssets:
 
 
 class ConnectionPages:
-    def __init__(self, store: Store, service: ControlService) -> None:
+    def __init__(
+        self, store: Store, service: ControlService, *, disable_legacy_uuid_links: bool = False
+    ) -> None:
         self._store = store
         self._service = service
+        self._disable_legacy_uuid_links = disable_legacy_uuid_links
 
     def render(self, token: str, filename: str = "index.html") -> SubscriptionResponse:
         # Settings, credentials, links, and display names belong to the same read.
@@ -115,7 +118,9 @@ class ConnectionPages:
         )
 
     def legacy(self, user_uuid: str, filename: str = "") -> SubscriptionResponse:
-        """Resolve old UUID links, including imported uppercase UUIDs; revoked ones are ordinary misses."""
+        """Resolve old UUID links only while compatibility is enabled."""
+        if self._disable_legacy_uuid_links:
+            return unknown_subscription()
         with self._store.lock:
             row = self._store.row("SELECT sub_token FROM users WHERE lower(uuid) = ?", (user_uuid.lower(),))
             if row is None:

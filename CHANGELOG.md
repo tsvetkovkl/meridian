@@ -8,6 +8,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Reviewed `control.disable_legacy_uuid_links: true` disables legacy UUID-to-subscription redirects in the control service, including uppercase UUIDs and old page suffixes. Canonical subscription tokens, proxy credentials and shared PWA assets stay unchanged. Defaults to false for existing imports; an older fleet file without the setting preserves the current choice.
+
 - Bound public connection-page and subscription request rates in nginx (20 requests/s per trusted PROXY source, 200 requests/s per control server, with bursts of 60 and 400). Excess requests return 429 with Retry-After and no-store headers. On the ordinary loopback TLS listener only the aggregate limit applies. Admin, agent, ACME and VPN transport paths remain unaffected; existing legacy UUID links remain compatible.
 
 - The administration tunnel uses the sole root-only socket `/run/meridian-admin/panel.sock` under a `0700` runtime directory recreated by systemd-tmpfiles. The temporary migration environment variable and legacy listener are removed; apply verifies the protected socket exists and the old path is absent after nginx reload. Existing private-only installations must first deploy the dual-listener migration and use the protected tunnel for the cutover. Root SSH login is required. Public subscription and agent routes are unchanged.

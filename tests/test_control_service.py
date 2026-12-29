@@ -87,8 +87,13 @@ def _spec(*, loglevel: str = "warning") -> NodeSpec:
 
 
 @pytest.fixture
-def service(tmp_path: Path) -> ControlService:
-    return ControlService(tmp_path / "control.db", fleet_id=FLEET_ID, version="4.0.0")
+def service(tmp_path: Path, request: pytest.FixtureRequest) -> ControlService:
+    return ControlService(
+        tmp_path / "control.db",
+        fleet_id=FLEET_ID,
+        version="4.0.0",
+        disable_legacy_uuid_links=getattr(request, "param", False),
+    )
 
 
 def _document(service: ControlService, node_id: str = "main") -> dict[str, Any]:
@@ -457,6 +462,26 @@ def test_subscription_revocation_includes_legacy_uuid_links(
     redirect = service.pages.legacy(after.uuid)
     assert redirect.status == 302
     assert redirect.headers["Location"].endswith(f"/sub/{after.sub_token}")
+
+
+@pytest.mark.parametrize("service", [True], indirect=True)
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+def test_disabled_legacy_uuid_links_leave_canonical_subscriptions_and_shared_assets(
+    http: str, service: ControlService, method: str
+) -> None:
+    user = service.put_user("person")
+    service.put_endpoint("main", _endpoints()[0])
+    unknown = _fetch(f"{http}/sub/{'x' * 24}", {}, method)
+    for suffix in ("", "/index.html", "/config.json", "/manifest.webmanifest"):
+        for uuid in (user.uuid, user.uuid.upper()):
+            status, body, headers = _fetch(f"{http}/sub/~legacy/{uuid}{suffix}", {}, method)
+            assert (status, body) == unknown[:2]
+            assert "location" not in headers
+            assert headers["cache-control"] == "no-store"
+
+    for suffix in ("", "/info", "/clash"):
+        assert _fetch(f"{http}/sub/{user.sub_token}{suffix}", {}, method)[0] == 200
+    assert _fetch(f"{http}/sub/~legacy/pwa/sw.js", {}, method)[0] == 200
 
 
 @pytest.mark.parametrize("level", ["private", "full"])

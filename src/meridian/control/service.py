@@ -115,7 +115,15 @@ _RETIRED_REVISION = "retired_revision:"
 class ControlService:
     """Thread-safe service state over one SQLite database."""
 
-    def __init__(self, database: Path, *, fleet_id: str, version: str, clock: Callable[[], float] = time.time) -> None:
+    def __init__(
+        self,
+        database: Path,
+        *,
+        fleet_id: str,
+        version: str,
+        clock: Callable[[], float] = time.time,
+        disable_legacy_uuid_links: bool = False,
+    ) -> None:
         self._version = version
         self._clock = clock
         self.background = BackgroundHealth(clock=clock)
@@ -176,7 +184,7 @@ class ControlService:
             access=self.access,
             revisions=self.revisions,
         )
-        self.pages = ConnectionPages(self._store, self)
+        self.pages = ConnectionPages(self._store, self, disable_legacy_uuid_links=disable_legacy_uuid_links)
         track_backup_changes(self._store)
         with self._transaction():
             # Documents signed by an earlier signing certificate are signed again.

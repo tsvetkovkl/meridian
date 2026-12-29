@@ -216,6 +216,7 @@ def bootstrap_control_service(
         package=service_package(),
         config=ServiceConfig(
             fleet_id=cluster.fleet_id,
+            disable_legacy_uuid_links=payload.disable_legacy_uuid_links,
             admin_token_sha256=hashlib.sha256(cluster.panel.api_token.encode("utf-8")).hexdigest(),
             listen_port=payload.service_port,
             # The web console's session cookie is scoped to the path nginx strips.

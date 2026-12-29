@@ -766,7 +766,12 @@ def serve(config_path: Path) -> None:
     """Run the service until interrupted."""
     config = ServiceConfig.model_validate_json(config_path.read_text(encoding="utf-8"))
     state_dir = Path(config.state_dir)
-    service = ControlService(state_dir / "control.db", fleet_id=config.fleet_id, version=__version__)
+    service = ControlService(
+        state_dir / "control.db",
+        fleet_id=config.fleet_id,
+        version=__version__,
+        disable_legacy_uuid_links=config.disable_legacy_uuid_links,
+    )
     blobs = BlobStore(state_dir / "blobs", health=service.background.blob_mirror)
     blobs.want(fleet_artifacts(service.node_specs))
     server = ControlServer(

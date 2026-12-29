@@ -619,11 +619,12 @@ def test_document_refusals(registry: ServerRegistry, edit: Any, message: str) ->
         assert "meridian server add" in exc_info.value.hint
 
 
-def test_old_fleet_document_cannot_reopen_private_admin(registry: ServerRegistry) -> None:
+@pytest.mark.parametrize("flag", ["private_admin_only", "disable_legacy_uuid_links"])
+def test_old_fleet_document_cannot_reopen_private_ingress(registry: ServerRegistry, flag: str) -> None:
     public = _intent()
-    current = _intent(control={"server_ref": "srv-control", "private_admin_only": True})
+    current = _intent(control={"server_ref": "srv-control", flag: True})
     document = parse_fleet_document(_document_text(registry, public))
-    assert "private_admin_only" not in document["control"]
-    assert intent_from_document(document, current, registry).control.private_admin_only is True
-    document["control"]["private_admin_only"] = False
-    assert intent_from_document(document, current, registry).control.private_admin_only is False
+    assert flag not in document["control"]
+    assert getattr(intent_from_document(document, current, registry).control, flag) is True
+    document["control"][flag] = False
+    assert getattr(intent_from_document(document, current, registry).control, flag) is False

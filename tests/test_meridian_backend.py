@@ -290,7 +290,8 @@ def test_control_bootstrap_refuses_before_provisioning_without_an_agent_build(tm
     assert conn.calls == [] and conn.writes == []
 
 
-def test_control_bootstrap_scopes_the_console_to_the_secret_path(tmp_home, monkeypatch) -> None:
+@pytest.mark.parametrize("disable_legacy", [False, True])
+def test_control_bootstrap_scopes_the_console_to_the_secret_path(tmp_home, monkeypatch, disable_legacy: bool) -> None:
     """The web console's session cookie needs the path nginx strips; without it sign-in is refused."""
     import meridian.provision as provision
     from meridian.cluster import ClusterConfig
@@ -313,7 +314,10 @@ def test_control_bootstrap_scopes_the_console_to_the_secret_path(tmp_home, monke
             raise RuntimeError("stop after the context is built")
 
     monkeypatch.setattr(provision, "Provisioner", Capture)
-    plan = compile_topology(_intent())
+    intent = _intent()
+    data = intent.model_dump(mode="json")
+    data["control"]["disable_legacy_uuid_links"] = disable_legacy
+    plan = compile_topology(type(intent).model_validate(data))
     payload = next(item.payload for item in plan.resources if isinstance(item.payload, ControlServicePayload))
     cluster = ClusterConfig()
     cluster.panel.secret_path = "0123abcd"
@@ -325,6 +329,9 @@ def test_control_bootstrap_scopes_the_console_to_the_secret_path(tmp_home, monke
         )
 
     assert captured[0].public_path == "/0123abcd"
+    assert captured[0].disable_legacy_uuid_links is disable_legacy
+    serialized = captured[0].model_dump(mode="json")
+    assert ("disable_legacy_uuid_links" in serialized) is disable_legacy
 
 
 @pytest.mark.parametrize("answers", [[False, False, True], [False] * 40], ids=["answers-after-reload", "never"])
@@ -581,12 +588,13 @@ def test_verification_sees_a_control_service_fleet_like_a_panel_fleet(tmp_path, 
     assert (PANEL in contexts[0].domains) == (shape == "control-domain" and target == ADDRESS)
 
 
-def test_private_admin_only_is_reviewed_without_changing_user_endpoints() -> None:
+@pytest.mark.parametrize("flag", ["private_admin_only", "disable_legacy_uuid_links"])
+def test_control_ingress_policy_is_reviewed_without_changing_user_endpoints(flag: str) -> None:
     intent = _intent()
     data = intent.model_dump(mode="json")
-    assert "private_admin_only" not in data["control"]
+    assert flag not in data["control"]
     original = compile_topology(intent)
-    data["control"]["private_admin_only"] = True
+    data["control"][flag] = True
     private = compile_topology(type(intent).model_validate(data))
     public_service = next(
         item.payload for item in original.resources if isinstance(item.payload, ControlServicePayload)
@@ -594,8 +602,8 @@ def test_private_admin_only_is_reviewed_without_changing_user_endpoints() -> Non
     private_service = next(
         item.payload for item in private.resources if isinstance(item.payload, ControlServicePayload)
     )
-    assert "private_admin_only" not in public_service.model_dump(mode="json")
-    assert private_service.private_admin_only is True
+    assert flag not in public_service.model_dump(mode="json")
+    assert getattr(private_service, flag) is True
     assert [item for item in original.resources if isinstance(item.payload, ClientEndpointPayload)] == [
         item for item in private.resources if isinstance(item.payload, ClientEndpointPayload)
     ]
