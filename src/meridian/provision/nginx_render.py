@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import textwrap
 
+from meridian.core.agent_http import AGENT_HTTP_SURFACE
 from meridian.core.defaults import CONTROL_PROXY_TLS_PORT
 from meridian.host_runtime import certificate_directory
 
@@ -184,6 +185,8 @@ def render_nginx_http_config(
     info_page_path: str,
     xhttp_path: str = "",
     xhttp_internal_port: int = 0,
+    *,
+    private_admin_only: bool = False,
 ) -> str:
     """Render the nginx http configuration for domain mode.
 
@@ -232,6 +235,7 @@ def render_nginx_http_config(
         mode_comment="Domain Mode",
         tls_comment=(f"TLS: certificates issued by acme.sh for {domain}"),
         redirect_http=True,
+        private_admin_only=private_admin_only,
     )
 
 
@@ -243,6 +247,8 @@ def render_nginx_ip_config(
     info_page_path: str,
     xhttp_path: str = "",
     xhttp_internal_port: int = 0,
+    *,
+    private_admin_only: bool = False,
 ) -> str:
     """Render nginx http configuration for IP certificate mode (no domain).
 
@@ -272,6 +278,7 @@ def render_nginx_ip_config(
         mode_comment="IP Certificate Mode",
         tls_comment=("TLS: Let's Encrypt IP certificate (acme.sh, shortlived profile)"),
         redirect_http=False,
+        private_admin_only=private_admin_only,
     )
 
 
@@ -314,6 +321,34 @@ def render_private_admin_ingress(host: str, service_base_path: str, service_port
     """)
 
 
+def public_agent_locations(service_base_path: str, service_port: int) -> str:
+    """Only the declared agent API stays on the public administration prefix."""
+    base = AGENT_HTTP_SURFACE.base_path
+    locations: list[str] = []
+    for endpoint in AGENT_HTTP_SURFACE.endpoints:
+        # The one parameterized route is a blob lookup; use an isolated prefix.
+        path = endpoint.path
+        if path == "blobs/{sha256}":
+            modifier, path = "^~", "blobs/"
+        elif "{" in path:
+            raise ValueError(f"Unsupported public agent endpoint: {path}")
+        else:
+            modifier = "="
+        locations.append(textwrap.dedent(f"""\
+            location {modifier} /{service_base_path}/{base}/{path} {{
+                proxy_pass http://127.0.0.1:{service_port}/{base}/{path};
+                proxy_http_version 1.1;
+                proxy_set_header Host $host;
+                proxy_buffering off;
+                proxy_read_timeout 90s;
+                client_max_body_size 4m;
+            }}
+        """).rstrip())
+    locations.append(f"location = /{service_base_path} {{ return 404; }}")
+    locations.append(f"location ^~ /{service_base_path}/ {{ return 404; }}")
+    return textwrap.indent("\n\n".join(locations), " " * 12)
+
+
 def render_nginx_server_block(
     host: str,
     nginx_internal_port: int,
@@ -327,6 +362,7 @@ def render_nginx_server_block(
     tls_comment: str,
     redirect_http: bool = True,
     upstream_blocks: str = "",
+    private_admin_only: bool = False,
 ) -> str:
     """Render the shared nginx server block structure.
 
@@ -360,6 +396,9 @@ def render_nginx_server_block(
         """).rstrip(),
         " " * 12,
     )
+
+    if private_admin_only:
+        panel_block = public_agent_locations(service_base_path, service_port)
 
     return textwrap.dedent(f"""\
         # Meridian Proxy Configuration ({mode_comment})

@@ -24,7 +24,7 @@ from meridian.compiler.models import (
     ServerBaselinePayload,
     canonical_hash,
 )
-from meridian.control.client import ControlClient
+from meridian.control.client import ControlClient, ControlServiceError, configured_admin_proxy
 from meridian.control.command_models import NodeCommandRecord
 from meridian.control.models import NodeStatus, ServiceConfig
 from meridian.control_artifacts import agent_binary, require_agent_build, service_package
@@ -148,6 +148,27 @@ def bootstrap_control_service(
             hint="Go back and select the existing control server.",
             category="user",
         )
+    if payload.private_admin_only:
+        if (
+            not harden or not cluster.panel.api_token or not cluster.panel.secret_path
+            or cluster.panel.server_ip != entry.host
+            or cluster.panel.url != _service_url(entry, payload, cluster.panel.secret_path)
+            or not configured_admin_proxy()
+        ):
+            raise ResourceReconcileError(
+                "Private administration requires a working SSH tunnel to the existing control server.",
+                hint="Run meridian panel --tunnel and set MERIDIAN_ADMIN_PROXY before applying.",
+                category="user",
+            )
+        try:
+            with control_client(cluster) as client:
+                client.owner_status()
+        except ControlServiceError as exc:
+            raise ResourceReconcileError(
+                "Private administration preflight failed; no ingress changes applied.",
+                hint="Verify MERIDIAN_ADMIN_PROXY and keep the SSH tunnel open.",
+                category="user",
+            ) from exc
     if any(isinstance(resource.payload, AgentRuntimePayload) for resource in plan.resources):
         # Found only once the first agent installed, a missing build left a service with no nodes.
         require_agent_build()
@@ -170,6 +191,7 @@ def bootstrap_control_service(
         xhttp_enabled=False,
         hosted_page=True,
         harden=harden,
+        private_admin_only=payload.private_admin_only,
     )
     ctx.cluster = cluster
     ctx.reality_port = reality_port

@@ -508,6 +508,7 @@ class ControlServicePayload(CoreModel):
     public_hostname: str = ""
     internal_https_port: int = Field(default=8443, ge=1, le=65535)
     service_port: int = Field(default=3000, ge=1, le=65535)
+    private_admin_only: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
 
 
 class AgentRuntimePayload(CoreModel):

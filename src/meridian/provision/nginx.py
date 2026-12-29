@@ -406,6 +406,7 @@ class ConfigureNginx:
                 info_page_path=info_page_path,
                 xhttp_path=xhttp_path,
                 xhttp_internal_port=xhttp_internal_port,
+                private_admin_only=ctx.private_admin_only,
             )
         else:
             http_config = render_nginx_http_config(
@@ -418,6 +419,7 @@ class ConfigureNginx:
                 info_page_path=info_page_path,
                 xhttp_path=xhttp_path,
                 xhttp_internal_port=xhttp_internal_port,
+                private_admin_only=ctx.private_admin_only,
             )
         result = conn.put_text(
             "/etc/nginx/conf.d/meridian-http.conf",

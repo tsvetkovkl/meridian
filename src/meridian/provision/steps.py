@@ -49,6 +49,7 @@ class ProvisionContext:
     xhttp_enabled: bool = True
     hosted_page: bool = False  # serve connection pages via HTTPS on server
     harden: bool = True  # enable SSH hardening + firewall (skip for shared servers)
+    private_admin_only: bool = False
 
     results: list[StepResult] = field(default_factory=list)
 

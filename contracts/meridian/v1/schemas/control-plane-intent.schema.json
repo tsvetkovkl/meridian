@@ -11,6 +11,11 @@
       "title": "Backend",
       "type": "string"
     },
+    "private_admin_only": {
+      "default": false,
+      "title": "Private Admin Only",
+      "type": "boolean"
+    },
     "public_hostname": {
       "anyOf": [
         {

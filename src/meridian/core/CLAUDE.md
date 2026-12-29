@@ -38,3 +38,4 @@
 - Negotiated capacity and command kinds must be present before new agent fields are used; shared refusal codes and protocol schemas cover the Rust implementation too.
 - Server metadata names physical topology servers; fleet health keeps reachability, runtime freshness and convergence separate.
 - Interrupted commands have no success envelope; cooperative cancellation is a typed exit-5 outcome.
+- Private-only administration is an opt-in control-plane intent field, valid only for hardened Meridian fleets; omit its false default to preserve existing intent identities.

@@ -42,3 +42,4 @@
 - **Client Xray JSON's `dns` block stays unused** — the final balancer rule matches every domain first; narrowing it sends plain lookups to resolvers Russia redirects, through DIRECT.
 - **Mihomo IP rules keep `no-resolve`** — local resolution leaks names, and spoofed domestic answers would match `geoip:ru`.
 - **Xray server pools use `leastPing`**; never claim strict-priority failover.
+- Private-only administration passes through the reviewed control service payload without changing client endpoints.

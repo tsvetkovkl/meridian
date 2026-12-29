@@ -140,6 +140,9 @@ def intent_from_document(document: dict[str, Any], current: SetupIntent, registr
     if current.control.backend == "meridian" and isinstance(data.setdefault("delivery", {}), dict):
         for key in ("profile_title", "update_interval_hours", "owner_contact"):
             data["delivery"].setdefault(key, getattr(current.delivery, key))
+    # An export from before private ingress existed must never reopen administration.
+    if isinstance(control := data.get("control"), dict):
+        control.setdefault("private_admin_only", current.control.private_admin_only)
     _carry_transport_paths(data, current)
     _carry_gateway_transport_paths(data, current)
     _carry_web_proxy_base_paths(data, current)

@@ -579,3 +579,48 @@ def test_verification_sees_a_control_service_fleet_like_a_panel_fleet(tmp_path, 
     assert ("wss" in contexts[0].protocols) == (shape in DOMAIN_SHAPES and target == ADDRESS)
     assert (DOMAIN in contexts[0].domains) == (shape in DOMAIN_SHAPES and target == ADDRESS)
     assert (PANEL in contexts[0].domains) == (shape == "control-domain" and target == ADDRESS)
+
+
+def test_private_admin_only_is_reviewed_without_changing_user_endpoints() -> None:
+    intent = _intent()
+    data = intent.model_dump(mode="json")
+    assert "private_admin_only" not in data["control"]
+    original = compile_topology(intent)
+    data["control"]["private_admin_only"] = True
+    private = compile_topology(type(intent).model_validate(data))
+    public_service = next(
+        item.payload for item in original.resources if isinstance(item.payload, ControlServicePayload)
+    )
+    private_service = next(
+        item.payload for item in private.resources if isinstance(item.payload, ControlServicePayload)
+    )
+    assert "private_admin_only" not in public_service.model_dump(mode="json")
+    assert private_service.private_admin_only is True
+    assert [item for item in original.resources if isinstance(item.payload, ClientEndpointPayload)] == [
+        item for item in private.resources if isinstance(item.payload, ClientEndpointPayload)
+    ]
+
+
+def test_private_admin_bootstrap_requires_proxy_before_remote_changes(monkeypatch) -> None:
+    from meridian.cluster import ClusterConfig
+    from meridian.reconciler.resources import ResourceReconcileError
+    from meridian.servers import ServerEntry
+    from meridian.setup.control_service import bootstrap_control_service
+    from tests.support.mock_connection import MockConnection
+
+    monkeypatch.delenv("MERIDIAN_ADMIN_PROXY", raising=False)
+    intent = _intent()
+    data = intent.model_dump(mode="json")
+    data["control"]["private_admin_only"] = True
+    plan = compile_topology(type(intent).model_validate(data))
+    payload = next(item.payload for item in plan.resources if isinstance(item.payload, ControlServicePayload))
+    cluster = ClusterConfig()
+    cluster.panel.server_ip, cluster.panel.api_token, cluster.panel.secret_path = ADDRESS, "token", "secret"
+    cluster.panel.url = f"https://{ADDRESS}/secret"
+    connection = MockConnection()
+    with pytest.raises(ResourceReconcileError, match="requires a working SSH tunnel"):
+        bootstrap_control_service(
+            payload, plan, cluster, ServerEntry(host=ADDRESS, user="root", id="srv-a"), connection,
+            harden=True, reality_port=10443, reality_sni="www.example.com",
+        )
+    assert not connection.calls

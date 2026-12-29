@@ -37,3 +37,4 @@
 - **Restart `ctld` when it started before its marker, config, or unit last changed** — a run whose reply was lost after writing them never restarted.
 - **Connection pages are service responses** — remove legacy page files only after nginx validates and reloads; a failed reload keeps them.
 - **Generated file content stays off shell commands** — use `conn.put_text()`/`put_bytes()` with mode, owner, and sensitive flags, not heredocs.
+- Private-only mode denies the public administration prefix except for declared agent endpoints; keep the SSH Unix ingress and public subscription routes unchanged.

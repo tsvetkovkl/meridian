@@ -49,3 +49,35 @@ def test_public_routes_remain_and_private_ingress_is_separate(domain: bool) -> N
     assert "listen 80;" in public
     stream = render_nginx_stream_config("www.example.com", 12345, 8443, host)
     assert ADMIN_TUNNEL_SOCKET not in stream
+
+
+@pytest.mark.parametrize("domain", [False, True])
+def test_private_only_keeps_only_agent_routes_public(domain: bool) -> None:
+    from meridian.core.agent_http import AGENT_HTTP_SURFACE
+
+    host = "panel.example.com" if domain else "198.51.100.10"
+    if domain:
+        config = render_nginx_http_config(
+            host, 8443, "", 0, "admin-example", 3000, "pages-example", private_admin_only=True
+        )
+    else:
+        config = render_nginx_ip_config(
+            host, 8443, "admin-example", 3000, "pages-example", private_admin_only=True
+        )
+    private = render_private_admin_ingress(host, "admin-example", 3000)
+    assert config.endswith(private)
+    public = config.removesuffix(private)
+    assert "location ^~ /admin-example/ { return 404; }" in public
+    assert "location = /admin-example { return 404; }" in public
+    assert "proxy_pass http://127.0.0.1:3000/;" not in public
+    assert "proxy_pass http://127.0.0.1:3000/;" in private
+    for endpoint in AGENT_HTTP_SURFACE.endpoints:
+        if endpoint.path == "blobs/{sha256}":
+            assert "location ^~ /admin-example/agent/v1/blobs/" in public
+            assert "proxy_pass http://127.0.0.1:3000/agent/v1/blobs/;" in public
+        else:
+            assert f"location = /admin-example/agent/v1/{endpoint.path} " in public
+            assert f"proxy_pass http://127.0.0.1:3000/agent/v1/{endpoint.path};" in public
+    assert "location /pages-example/sub/" in public
+    assert "location /pages-example/" in public
+    assert "listen 80;" in public
