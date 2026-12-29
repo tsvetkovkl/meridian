@@ -6,6 +6,7 @@
 - `people_adoption.py` creates missing committed seeds, fills empty names and clears the record only after a successful save. Applies and people commands resume interrupted finishes.
 - `control/client.py` uses HTTPS with the admin token; people commands use `control_access.access_panel()`, fleet status uses `fleet_panel()`.
 - `service_fence.py` keeps the reviewed apply revision and compare-and-swap lease in the service; handed-over `fence.json` prevents older or stale copies bypassing it.
+- `admin_tunnel.py` keeps the panel HTTPS origin through SSH stream-local forwarding and restricts its loopback CONNECT proxy to the saved panel authority.
 - Shared logic belongs in libraries; libraries raise `MeridianError`, and commands translate it with `console.fail()`.
 - `resolve.py` resolves saved servers and SSH targets; `ssh_keys.py` owns key installation, and `facts.py` caches host facts.
 - `config` and `contexts.py` isolate fleets, while `fleet_contexts` refuses shared servers and mutations from superseded contexts.

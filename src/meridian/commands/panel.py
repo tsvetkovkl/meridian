@@ -8,13 +8,14 @@ from __future__ import annotations
 
 from rich.markup import escape
 
+from meridian.admin_tunnel import open_panel_tunnel
 from meridian.cluster import ClusterConfig
 from meridian.console import err_console, fail
 from meridian.control.client import ControlClient, ControlServiceError, ControlServiceNotFound
 from meridian.core.errors import LocalStateError, RemnawaveFleetError
 
 
-def run(*, setup_link: bool = False) -> None:
+def run(*, setup_link: bool = False, tunnel: bool = False) -> None:
     """Print the web panel's URL; a setup link only on request or first use."""
     try:
         cluster = ClusterConfig.load()
@@ -26,7 +27,15 @@ def run(*, setup_link: bool = False) -> None:
     if not cluster.runs_control_service:
         fail(RemnawaveFleetError())
     try:
-        print_panel_access(cluster, setup_link=setup_link)
+        if tunnel:
+            with open_panel_tunnel(cluster.panel) as (proxy, process):
+                print_panel_access(cluster, setup_link=setup_link, proxy=proxy)
+                err_console.print(f"  Browser HTTPS CONNECT proxy: [bold]{escape(proxy)}[/bold]")
+                err_console.print("  Use this proxy in a dedicated browser profile. Keep this terminal open; Ctrl+C closes it.")
+                process.wait()
+                fail("SSH panel tunnel closed unexpectedly.", hint_type="user")
+        else:
+            print_panel_access(cluster, setup_link=setup_link)
     except ControlServiceNotFound:
         fail(
             "This control service predates the web panel.",
@@ -35,13 +44,20 @@ def run(*, setup_link: bool = False) -> None:
         )
     except ControlServiceError as exc:
         fail(exc)
+    except (OSError, ValueError):
+        fail("Could not open panel tunnel. Check the saved SSH host, key and private ingress.", hint_type="user")
 
 
-def print_panel_access(cluster: ClusterConfig, *, setup_link: bool) -> None:
+def print_panel_access(cluster: ClusterConfig, *, setup_link: bool, proxy: str | None = None) -> None:
     """The web panel's URL, and a one-time setup link when one is due; raises ControlServiceError."""
     url = cluster.panel.display_url
     # Minting a link changes nothing a snapshot keeps (`ui_*` tables never ride one), so no backup pull follows.
-    with ControlClient(cluster.panel.url, cluster.panel.api_token, report_mutations=False) as client:
+    args = (cluster.panel.url, cluster.panel.api_token)
+    connection = (
+        ControlClient(*args, report_mutations=False, proxy=proxy)
+        if proxy is not None else ControlClient(*args, report_mutations=False)
+    )
+    with connection as client:
         owner = client.owner_status()
         # Only --setup-link asks for a reset: bare `panel` on a fresh service gets a setup link, never a reset.
         grant = client.issue_setup_link(reset=setup_link) if setup_link or not owner.exists else None

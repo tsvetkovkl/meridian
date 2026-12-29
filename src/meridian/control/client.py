@@ -172,7 +172,8 @@ class ControlClient:
     """Typed calls to one control service; `url` includes the secret path."""
 
     def __init__(
-        self, url: str, token: str, *, timeout: float = 20.0, verify: bool | str = True, report_mutations: bool = True
+        self, url: str, token: str, *, timeout: float = 20.0, verify: bool | str = True,
+        report_mutations: bool = True, proxy: str | None = None,
     ) -> None:
         self.url = url.rstrip("/")
         self.service_version = ""
@@ -183,6 +184,8 @@ class ControlClient:
             headers={"Authorization": f"Bearer {token}"},
             timeout=timeout,
             verify=verify,
+            proxy=proxy,
+            trust_env=proxy is None,
         )
 
     def __enter__(self) -> ControlClient:

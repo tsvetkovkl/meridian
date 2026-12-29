@@ -127,6 +127,7 @@ class TestHelpSections:
     def test_panel_help_documents_setup_link_reset_behavior(self) -> None:
         output = _strip_ansi(runner.invoke(app, ["panel", "--help"]).output)
         assert "--setup-link" in output
+        assert "--tunnel" in output
         assert "password" in output and "passkeys" in output
 
     def test_client_and_upgrade_and_lang_help_copy_is_accurate(self) -> None:
