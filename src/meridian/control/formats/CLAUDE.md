@@ -11,6 +11,7 @@
 - **Stale-client nudge** — `stale_clients.py` maps a User-Agent to one inert entry (`outdated` v2rayNG below 1.9.17, `abandoned` NekoRay), each rule with its documented reason; it is read per request, stored nowhere, last in every format, and the preview reports it as `stale_client`.
 
 ## Pitfalls
+- **Reality over XHTTP is explicit** — keep Reality security and keys, omit Vision, and exclude the entry from Stash and sing-box just like TLS XHTTP; ordinary TCP Reality stays byte-identical.
 - **Individual Xray profiles skip health checks** — bind tunnel rules to the selected proxy after policy resolution so probe failures cannot block it. Automatic groups still probe even with one member.
 - **Blocks resolve no policy or header** — return the exact unknown-token response before token lookup and device checks; typed title/announce values use UTF-8 Base64, and empty support/announce overrides remove inherited headers.
 - **Stash aliases private ranges inside logical rules too** — translate every `GEOIP,private,` occurrence after compilation, preserving network, ports, and `no-resolve`.

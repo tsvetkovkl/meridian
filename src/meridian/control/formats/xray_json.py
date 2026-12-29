@@ -126,7 +126,7 @@ def xray_outbound(endpoint: ClientEndpoint, uuid: str) -> dict[str, Any]:
                 "finalmask": finalmask(endpoint),
             },
         }
-    flow = "xtls-rprx-vision" if endpoint.protocol == "reality" else ""
+    flow = "xtls-rprx-vision" if endpoint.protocol == "reality" and not endpoint.reality_xhttp else ""
     outbound: dict[str, Any] = {
         "protocol": "vless",
         "settings": {
@@ -141,8 +141,12 @@ def xray_outbound(endpoint: ClientEndpoint, uuid: str) -> dict[str, Any]:
     }
     if endpoint.protocol == "reality":
         outbound["streamSettings"] = {
-            "network": "tcp",
-            "tcpSettings": {},
+            "network": "xhttp" if endpoint.reality_xhttp else "tcp",
+            **(
+                {"xhttpSettings": {"mode": "packet-up", "path": absolute(endpoint.path)}}
+                if endpoint.reality_xhttp
+                else {"tcpSettings": {}}
+            ),
             "security": "reality",
             "realitySettings": {
                 "serverName": endpoint.reality_sni,

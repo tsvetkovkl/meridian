@@ -12,7 +12,7 @@ def endpoint_omission(
 ) -> tuple[OmissionReason, EndpointRestriction | None] | None:
     if not endpoint.enabled:
         return "disabled_endpoint", None
-    if endpoint.protocol == "xhttp" and document in ("stash", "singbox"):
+    if (endpoint.protocol == "xhttp" or endpoint.reality_xhttp) and document in ("stash", "singbox"):
         return "unsupported_format", "protocol"
     if endpoint.fingerprint_copy and document == "singbox":
         return "unsupported_format", "fingerprint_copy"

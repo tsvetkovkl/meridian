@@ -3056,6 +3056,11 @@
             "title": "Reality Sni",
             "type": "string"
           },
+          "reality_xhttp": {
+            "default": false,
+            "title": "Reality Xhttp",
+            "type": "boolean"
+          },
           "remark": {
             "maxLength": 100,
             "minLength": 1,

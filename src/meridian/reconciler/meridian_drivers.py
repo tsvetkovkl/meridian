@@ -561,6 +561,7 @@ class ClientEndpointDriver:
             tls_sni="" if payload.protocol == "reality" else payload.sni,
             host=payload.host,
             path=payload.path,
+            reality_xhttp=payload.reality_xhttp,
             salamander_password=salamander_password(keys) if keys and payload.protocol == "hysteria2" else "",
             fingerprint_copy=payload.fingerprint_copy,
         )

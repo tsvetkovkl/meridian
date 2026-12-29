@@ -197,6 +197,7 @@ def to_meridian_backend(builder: PlanBuilder, intent: SetupIntent) -> PlanBuilde
                     sni=payload.sni,
                     host=payload.host,
                     path=payload.path,
+                    reality_xhttp=payload.reality_xhttp,
                     fingerprint=payload.fingerprint,
                     position=payload.view_position,
                     fingerprint_copy=ALT_FINGERPRINT_TAG in payload.tags,

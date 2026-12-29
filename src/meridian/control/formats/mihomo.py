@@ -114,7 +114,7 @@ def mihomo_document(
 
 def _to_stash(document: dict[str, Any], listed: list[ClientEndpoint]) -> None:
     """Rewrite a filled Mihomo document in Stash's dialect (*listed*: the real entries in it)."""
-    xhttp = {endpoint.remark for endpoint in listed if endpoint.protocol == "xhttp"}
+    xhttp = {endpoint.remark for endpoint in listed if endpoint.protocol == "xhttp" or endpoint.reality_xhttp}
     skipped = xhttp | {endpoint.remark for endpoint in copies(listed)}
     document["proxies"] = [
         {_STASH_FIELDS.get(key, key): value for key, value in proxy.items()}
@@ -142,7 +142,7 @@ def mihomo_proxy(endpoint: ClientEndpoint, uuid: str) -> dict[str, Any]:
             "client-fingerprint": tls_fingerprint(endpoint),
             "alpn": ["h3"],
         }
-    network = _NETWORKS[endpoint.protocol]
+    network = "xhttp" if endpoint.reality_xhttp else _NETWORKS[endpoint.protocol]
     proxy |= {"type": "vless", "network": network, "udp": True, "uuid": uuid, "packet-encoding": "xudp"}
     if endpoint.protocol == "reality":
         proxy |= {
@@ -151,6 +151,9 @@ def mihomo_proxy(endpoint: ClientEndpoint, uuid: str) -> dict[str, Any]:
             "servername": endpoint.reality_sni,
             "reality-opts": {"public-key": endpoint.reality_public_key, "short-id": endpoint.reality_short_id},
         }
+        if endpoint.reality_xhttp:
+            proxy.pop("flow")
+            proxy["xhttp-opts"] = {"path": absolute(endpoint.path), "mode": "packet-up"}
     elif endpoint.protocol == "wss":
         proxy |= {
             "tls": True,

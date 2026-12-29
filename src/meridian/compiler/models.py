@@ -295,6 +295,7 @@ class HostPayload(CoreModel):
     alpn: str = ""
     fingerprint: str = ""
     security_layer: Literal["DEFAULT", "TLS", "NONE"] = "DEFAULT"
+    reality_xhttp: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
     advertised: bool = True
     tags: list[str] = Field(default_factory=list)
     is_hidden: bool = False
@@ -537,6 +538,7 @@ class ClientEndpointPayload(CoreModel):
     path: str = ""
     fingerprint: str = ""
     position: int = 0
+    reality_xhttp: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
     # Another fingerprint of an earlier entry: listed, but never in the same failover group.
     fingerprint_copy: bool = False
 

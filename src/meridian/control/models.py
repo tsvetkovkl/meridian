@@ -36,7 +36,13 @@ from meridian.core.client_sessions import CredentialGeneration
 from meridian.core.connection_pages import ConnectionPageSettings
 from meridian.core.defaults import DEFAULT_CLIENT_ROUTING, SUBSCRIPTION_UPDATE_INTERVAL_HOURS
 from meridian.core.inputs import USERNAME_PATTERN as USERNAME_PATTERN
-from meridian.core.inputs import DisplayNameValue, ServerReferenceValue, TopologyIdValue, validate_ip_address_value
+from meridian.core.inputs import (
+    DisplayNameValue,
+    ServerReferenceValue,
+    TopologyIdValue,
+    validate_ip_address_value,
+    validate_optional_transport_path_value,
+)
 from meridian.core.languages import Language
 from meridian.core.models import CoreModel
 from meridian.core.people_creation import UserCreate as UserCreate
@@ -208,12 +214,23 @@ class ClientEndpoint(CoreModel):
     tls_sni: str = ""
     host: str = ""
     path: str = ""
+    reality_xhttp: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
     salamander_password: str = ""
     fingerprint_copy: bool = Field(
         default=False,
         description="Another fingerprint of an entry listed before it: Base64 and Mihomo list it, failover groups "
         "skip it, Xray JSON gives copies their own Automatic config, and sing-box omits it.",
     )
+
+    @model_validator(mode="after")
+    def validate_reality_xhttp(self) -> ClientEndpoint:
+        if self.reality_xhttp:
+            path = validate_optional_transport_path_value(self.path)
+            if self.protocol != "reality" or self.tls_sni or self.host:
+                raise ValueError("XHTTP over Reality requires Reality security, not TLS Host or SNI.")
+            if not path or self.path not in {path, f"/{path}"}:
+                raise ValueError("XHTTP over Reality requires a canonical, non-empty transport path.")
+        return self
 
     @field_validator("address")
     @classmethod

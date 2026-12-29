@@ -69,14 +69,16 @@ def share_uri(endpoint: ClientEndpoint, uuid: str) -> str:
     params: dict[str, str] = {"encryption": "none"}
     if endpoint.protocol == "reality":
         params |= {
-            "flow": "xtls-rprx-vision",
-            "type": "tcp",
+            "flow": "" if endpoint.reality_xhttp else "xtls-rprx-vision",
+            "type": "xhttp" if endpoint.reality_xhttp else "tcp",
             "security": "reality",
             "sni": endpoint.reality_sni,
             "fp": endpoint.fingerprint,
             "pbk": endpoint.reality_public_key,
             "sid": endpoint.reality_short_id,
         }
+        if endpoint.reality_xhttp:
+            params |= {"path": absolute(endpoint.path), "mode": "packet-up"}
     else:
         # Remnawave's order: transport (type, path, host, XHTTP's mode), then security.
         params |= {"type": "ws" if endpoint.protocol == "wss" else "xhttp", "path": absolute(endpoint.path)}
