@@ -22,6 +22,10 @@ from meridian.control.models import ApplyFenceRecord, ApplyFenceSwap, RevisionPr
 from meridian.control.revisions import secret_paths
 from meridian.control.server import ControlServer
 from meridian.control.service import SCHEMA_VERSION, ControlService
+from meridian.core.redaction import is_sensitive_key
+from meridian.core.topology import RoutingGatewayIntent, SetupIntent
+from meridian.service_fence import RevisionDraft
+from meridian.setup.editor import add_relay_to_intent
 from tests.support.control_service import drop_device_privacy_schema
 from tests.support.topology import single_exit_intent
 
@@ -162,6 +166,55 @@ def test_an_intent_with_a_secret_is_refused(fleet: Fleet, intent: dict[str, Any]
         root.propose_revision(RevisionProposal(intent=intent, plan_hash=PLAN, review_hash=REVIEW))
     assert not isinstance(refused.value, ControlServiceConflict)
     assert fleet.service.revisions.list_revisions().revisions == []
+
+
+def test_reality_xhttp_gateway_survives_the_reviewed_revision(fleet: Fleet) -> None:
+    intent = single_exit_intent(
+        routing_gateways=[RoutingGatewayIntent(id="gateway-a", server_ref="srv-gateway", bridge_path_ref="reality-a")],
+    )
+    intent = add_relay_to_intent(
+        intent, server_ref="srv-relay", title="relay-a", gateway_ref="gateway-a", listen_port=443
+    )
+    data = intent.model_dump(mode="json")
+    data["routing_gateways"][0].update(relay_only=True, reality_xhttp=True, reality_xhttp_path="0123456789abcdef")
+    intent = SetupIntent.model_validate(data)
+
+    assert is_sensitive_key("reality_xhttp_path")
+    draft = RevisionDraft.from_intent(intent, plan_hash=PLAN, review_hash=REVIEW)
+    assert draft.intent == data
+    with fleet.client() as root:
+        proposed = root.propose_revision(draft.proposal())
+        root.approve_revision(proposed.number)
+        applied = root.record_revision_result(proposed.number, RevisionResult(status="applied"))
+    assert SetupIntent.model_validate(applied.intent) == intent
+    assert applied.plan_hash == PLAN and applied.review_hash == REVIEW
+
+
+@pytest.mark.parametrize(
+    ("intent", "leak"),
+    [
+        ({"reality_xhttp_path": "abc"}, "reality_xhttp_path"),
+        ({"routing_gateways": [{"reality_xhttp_path": "abc"}]}, "routing_gateways.0.reality_xhttp_path"),
+        *[
+            (
+                {"routing_gateways": [{"relay_only": True, "reality_xhttp": True, "reality_xhttp_path": value}]},
+                "routing_gateways.0.reality_xhttp_path",
+            )
+            for value in (
+                "../bad",
+                {"password": "value"},
+                "mrd_0123456789ab_" + "0" * 64,
+                "eyJ" + "a" * 8 + "." + "b" * 8 + "." + "c" * 8,
+            )
+        ],
+        (
+            {"other": {"routing_gateways": [{"relay_only": True, "reality_xhttp": True, "reality_xhttp_path": "abc"}]}},
+            "other.routing_gateways.0.reality_xhttp_path",
+        ),
+    ],
+)
+def test_reality_xhttp_revision_refuses_non_transport_secrets(intent: dict[str, Any], leak: str) -> None:
+    assert secret_paths(intent) == [leak]
 
 
 def test_a_real_topology_intent_is_secret_free() -> None:

@@ -39,6 +39,7 @@ from meridian.control.store import Store
 from meridian.control.times import format_timestamp
 from meridian.control.tokens import Caller, TokenRegistry
 from meridian.core.agent_types import canonical_sha256
+from meridian.core.inputs import validate_optional_transport_path_value
 from meridian.core.redaction import is_sensitive_key
 
 REVISIONS_TABLE = """CREATE TABLE IF NOT EXISTS revisions (
@@ -77,8 +78,9 @@ _SECRET_VALUES = (
 def secret_paths(value: Any, path: str = "") -> list[str]:
     """JSON paths in a topology intent whose key names a secret or whose text holds one; empty means secret-free.
 
-    Declared profile IDs may key delivery defaults.
-    Any other secret-shaped key still counts.
+    Declared profile IDs may key delivery defaults. A gateway's reviewed
+    XHTTP transport path, like exit transport paths, is topology, not an
+    authentication credential. All other secret-shaped keys still count.
     """
     if path:
         return _secret_paths(value, path, (), frozenset())
@@ -99,13 +101,35 @@ def _secret_paths(value: Any, path: str, parents: tuple[str | int, ...], profile
     for key, item in _children(value):
         here = f"{path}.{key}" if path else str(key)
         identifier = key in profiles and parents == ("delivery", "profile_policies") and isinstance(item, str)
-        if not identifier and isinstance(key, str) and is_sensitive_key(key):
+        transport_path = _gateway_transport_path(value, key, item, parents)
+        if not (identifier or transport_path) and isinstance(key, str) and is_sensitive_key(key):
             found.append(here)
         elif isinstance(item, str) and any(pattern.search(item) for pattern in _SECRET_VALUES):
             found.append(here)
         else:
             found.extend(_secret_paths(item, here, (*parents, key), profiles))
     return found
+
+
+def _gateway_transport_path(value: Any, key: str | int, item: Any, parents: tuple[str | int, ...]) -> bool:
+    # Keep diagnostic redaction independent of this narrowly scoped revision
+    # exception. Never exempt arbitrary keys, nested containers or secret values.
+    if not (
+        key == "reality_xhttp_path"
+        and len(parents) == 2
+        and parents[0] == "routing_gateways"
+        and isinstance(parents[1], int)
+        and isinstance(value, dict)
+        and value.get("reality_xhttp") is True
+        and value.get("relay_only") is True
+        and isinstance(item, str)
+        and item
+    ):
+        return False
+    try:
+        return validate_optional_transport_path_value(item) == item
+    except ValueError:
+        return False
 
 
 def _children(value: Any) -> Iterator[tuple[str | int, Any]]:

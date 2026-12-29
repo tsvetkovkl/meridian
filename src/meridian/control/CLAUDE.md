@@ -33,7 +33,7 @@ Owner console assets: `ui/CLAUDE.md`. Formats: `formats/CLAUDE.md`.
 - A headerless route miss never erases a known API version; 4.x people pages retain deprecated `declared: false` for beta-12 readers without restoring ownership rules.
 - Legacy receipts can contain a proposal field: consume it when reading stored receipts, but omit it from current contracts.
 - The ensure route fills empty names inside its transaction so a concurrent rename wins; preserve live settings during adoption; schema backfills validate historical names and skip conflicts instead of blocking startup.
-- Only reviewed profile IDs exempt secret-shaped keys in delivery defaults; all other keys and all values undergo secret validation.
+- Only reviewed profile IDs in delivery defaults and validated XHTTP transport paths at relay-only gateway roles exempt secret-shaped keys in revision intents; all values still undergo secret validation, and diagnostic redaction stays intact.
 - `executescript()` commits on its own; use `Store.create()` outside write transactions for migration setup.
 - Decode percent-encoded IDs before routing, bound bodies before authentication, and answer misses like nginx without logging secret paths. WebAuthn binary fields require the URL-safe alphabet and a canonical encoding; Python's decoder varies by version.
 - Treat uncertain 502/503/504 writes as uncertain outcomes; never retry before observing. Emit Retry-After for named throttling errors.
