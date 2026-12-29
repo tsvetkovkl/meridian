@@ -49,7 +49,8 @@ if command -v sysctl >/dev/null 2>&1; then
 fi
 for size in 84 1280 1360 1400 1450 1492 1500 84; do
     printf '@@ probe %s\n' "$size"
-    ping -4 -n -M do -c 3 -i 0.25 -W 1 -w 4 -s "$((size - 28))" "$dest" 2>&1
+    # iputils -w changes -c to a reply target, sending extra probes on loss.
+    ping -4 -n -M do -c 3 -i 0.25 -W 1 -s "$((size - 28))" "$dest" 2>&1
     printf '@@ status %s\n' "$?"
 done
 printf '@@ route-after\n'

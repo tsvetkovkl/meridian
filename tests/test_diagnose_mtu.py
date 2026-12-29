@@ -61,3 +61,17 @@ def test_ssh_failure_is_inconclusive(monkeypatch, capsys) -> None:
     monkeypatch.setattr(subprocess, "run", run)
     assert main(["root@198.51.100.10", "198.51.100.20"]) == 2
     assert "INCONCLUSIVE" in capsys.readouterr().err
+
+
+def test_ssh_probe_limits_transmitted_packets_even_on_loss(monkeypatch, capsys) -> None:
+    def run(argv, **kwargs):
+        command = next(line.strip() for line in kwargs["input"].splitlines() if line.strip().startswith("ping "))
+        assert "-c 3" in command and "-W 1" in command
+        assert "-w" not in command.split()
+        return subprocess.CompletedProcess(
+            argv, 0, stdout=_output([3, 3, 3, 3, 3, 0, 0, 3]), stderr=""
+        )
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert main(["root@198.51.100.10", "198.51.100.20"]) == 0
+    assert "POSSIBLE SIZE-DEPENDENT LOSS:" in capsys.readouterr().out
