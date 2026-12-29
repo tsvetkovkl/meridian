@@ -15,6 +15,7 @@ from meridian.compiler.models import (
 )
 from meridian.core.setup import SetupDraft
 from meridian.core.topology import RoutingGatewayIntent, SetupIntent
+from meridian.reconciler.agent_spec import managed_inbounds
 from meridian.setup.editor import add_relay_to_intent
 from tests.support.topology import single_exit_intent
 
@@ -127,3 +128,64 @@ def test_setup_entry_refuses_to_rebuild_an_existing_relay_only_gateway(tmp_home,
     with pytest.raises(typer.Exit) as exc:
         setup_v4.run(restart=restart, yes=True)
     assert exc.value.exit_code == 2
+
+
+def test_reality_xhttp_changes_only_gateway_entry_and_relay_delivery() -> None:
+    old_intent = _relay_only(_gateway_chain(colocated_control=True))
+    data = old_intent.model_dump(mode="json")
+    data["routing_gateways"][0].update(reality_xhttp=True, reality_xhttp_path="private-path")
+    intent = SetupIntent.model_validate(data)
+    old = {resource.logical_id: resource.payload for resource in compile_topology(old_intent).resources}
+    new = {resource.logical_id: resource.payload for resource in compile_topology(intent).resources}
+
+    assert set(new) == set(old)
+    gateway = new["workload:gateway-a"]
+    old_gateway = old["workload:gateway-a"]
+    assert isinstance(gateway, NodeWorkloadPayload)
+    assert isinstance(old_gateway, NodeWorkloadPayload)
+    assert gateway.profile.inbounds[0].reality_xhttp
+    assert gateway.profile.inbounds[0].path == "private-path"
+    assert gateway.profile.inbounds[0].listen_address == "127.0.0.1"
+    assert gateway.profile.inbounds[0].listen_port == old_gateway.profile.inbounds[0].listen_port
+    assert gateway.profile.service_outbounds == old_gateway.profile.service_outbounds
+    assert gateway.profile.routing_rules == old_gateway.profile.routing_rules
+    assert managed_inbounds(gateway.profile)[0].flow == ""
+    assert new["workload:exit-a"] == old["workload:exit-a"]
+    assert new["realm:relay-a:0"] == old["realm:relay-a:0"]
+    for logical_id, payload in old.items():
+        if isinstance(payload, FirewallRulePayload | NginxArtifactPayload):
+            assert new[logical_id] == payload
+
+    endpoint = new["endpoint:relay-a:reality-a"]
+    previous = old["endpoint:relay-a:reality-a"]
+    assert isinstance(endpoint, ClientEndpointPayload)
+    assert isinstance(previous, ClientEndpointPayload)
+    assert endpoint.reality_xhttp
+    assert endpoint.path == "/private-path"
+    assert endpoint.protocol == "reality"
+    assert endpoint.address_server_ref == previous.address_server_ref
+    assert endpoint.public_port == previous.public_port
+    assert endpoint.sni == previous.sni
+    assert endpoint.inbound_ref == previous.inbound_ref
+    assert endpoint.workload_ref == previous.workload_ref
+    assert "XHTTP" in endpoint.remark
+    assert "endpoint:gateway-a:entry:direct" not in new
+    draft = SetupDraft.from_intent(intent)
+    assert SetupDraft.model_validate_json(draft.model_dump_json()).to_intent() == intent
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"relay_only": False},
+        {"reality_xhttp_path": ""},
+        {"reality_xhttp": False},
+        {"reality_xhttp_path": "../bad"},
+    ],
+)
+def test_reality_xhttp_requires_a_private_gateway_and_valid_transport(changes: dict[str, object]) -> None:
+    data = _relay_only(_gateway_chain()).model_dump(mode="json")
+    data["routing_gateways"][0].update(reality_xhttp=True, reality_xhttp_path="private-path")
+    data["routing_gateways"][0].update(changes)
+    with pytest.raises(ValidationError):
+        SetupIntent.model_validate(data)

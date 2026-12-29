@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import subprocess
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+import yaml
 
 from meridian.control.formats.capabilities import supported_endpoints
 from meridian.control.formats.links import share_uri
@@ -102,5 +104,27 @@ def test_reality_xhttp_outbound_passes_pinned_xray_validation(xray_binary: Path,
         text=True,
         check=False,
         timeout=10,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_reality_xhttp_proxy_passes_mihomo_validation(tmp_path: Path) -> None:
+    binary = os.environ.get("MERIDIAN_TEST_MIHOMO")
+    if not binary:
+        pytest.skip("set MERIDIAN_TEST_MIHOMO to validate Reality XHTTP with the client's own engine")
+    proxy = mihomo_proxy(_endpoint(xhttp=True), _UUID)
+    cfg = {
+        "mode": "rule",
+        "proxies": [proxy],
+        "rules": [f"MATCH,{proxy['name']}"],
+    }
+    path = tmp_path / "mihomo.yaml"
+    path.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    result = subprocess.run(
+        [str(Path(binary).resolve()), "-t", "-d", str(tmp_path), "-f", str(path)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
     )
     assert result.returncode == 0, result.stdout + result.stderr

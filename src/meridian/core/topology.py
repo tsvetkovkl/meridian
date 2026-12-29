@@ -232,6 +232,16 @@ class RoutingGatewayIntent(CoreModel):
     server_ref: ServerReferenceValue
     bridge_path_ref: TopologyIdValue
     relay_only: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
+    reality_xhttp: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
+    reality_xhttp_path: OptionalTransportPathValue = Field(default="", exclude_if=lambda value: not value)
+
+    @model_validator(mode="after")
+    def validate_entry_transport(self) -> Self:
+        if self.reality_xhttp and not self.relay_only:
+            raise ValueError("XHTTP over Reality requires a relay-only routing gateway.")
+        if self.reality_xhttp != bool(self.reality_xhttp_path):
+            raise ValueError("The XHTTP over Reality setting requires a transport path only when enabled.")
+        return self
 
 
 class EgressPoolIntent(CoreModel):
@@ -504,6 +514,8 @@ class SetupIntent(CoreModel):
                 paths_by_id.setdefault(path.id, []).append(path)
         relay_targets = {relay.gateway_ref for relay in self.transparent_relays if relay.gateway_ref}
         for gateway in self.routing_gateways:
+            if gateway.reality_xhttp and self.control.backend != "meridian":
+                raise ValueError("XHTTP over Reality requires the Meridian control backend.")
             if gateway.relay_only and gateway.id not in relay_targets:
                 raise ValueError(f"Relay-only gateway {gateway.id} requires at least one relay targeting it.")
             if gateway.relay_only and not self.harden:

@@ -22,6 +22,7 @@ FLEET_DOCUMENT_SCHEMA: Final = "meridian.fleet/v1"
 # Transport paths and WEB proxy base paths are random shared tokens (`ClusterConfig.secret_values()`
 # masks them in logs); the document leaves them out and import carries the saved ones over.
 OMITTED_PATH_FIELDS: Final[frozenset[str]] = frozenset({"path"})
+OMITTED_GATEWAY_FIELDS: Final[frozenset[str]] = frozenset({"reality_xhttp_path"})
 OMITTED_WEB_PROXY_FIELDS: Final[frozenset[str]] = frozenset({"base_path"})
 ChangeAction = Literal["add", "change", "remove"]
 
@@ -124,6 +125,11 @@ def document_paths(document: dict[str, Any]) -> list[dict[str, Any]]:
     return [path for exit_ in _mappings(document.get("exits")) for path in _mappings(exit_.get("paths"))]
 
 
+def document_gateways(document: dict[str, Any]) -> list[dict[str, Any]]:
+    """The routing gateway mappings of an intent-shaped document."""
+    return _mappings(document.get("routing_gateways"))
+
+
 def document_web_proxies(document: dict[str, Any]) -> list[dict[str, Any]]:
     """The ``telegram_web_proxy`` mappings of every exit in an intent-shaped mapping."""
     return [
@@ -186,7 +192,8 @@ def _collection_changes(
             else:
                 # A path's lines name its exit; the field carries the protocol.
                 target = parent if subject == "path" else prefix + key
-                changes.extend(_field_changes(subject, target, previous, item))
+                skip = OMITTED_GATEWAY_FIELDS if subject == "gateway" else frozenset()
+                changes.extend(_field_changes(subject, target, previous, item, skip=skip))
     changes += _order_change(subject, parent or label, f"{label} order" if parent else "order", list(old), list(new))
     return changes
 
@@ -298,6 +305,9 @@ def _without_paths(intent: SetupIntent) -> dict[str, Any]:
     for path in document_paths(data):
         for field in OMITTED_PATH_FIELDS:
             path.pop(field, None)
+    for gateway in document_gateways(data):
+        for field in OMITTED_GATEWAY_FIELDS:
+            gateway.pop(field, None)
     for web_proxy in document_web_proxies(data):
         for field in OMITTED_WEB_PROXY_FIELDS:
             web_proxy.pop(field, None)

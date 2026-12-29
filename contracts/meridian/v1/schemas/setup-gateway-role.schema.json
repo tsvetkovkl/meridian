@@ -16,6 +16,18 @@
       "title": "Id",
       "type": "string"
     },
+    "reality_xhttp": {
+      "default": false,
+      "title": "Reality Xhttp",
+      "type": "boolean"
+    },
+    "reality_xhttp_path": {
+      "default": "",
+      "maxLength": 200,
+      "pattern": "^$|^/?[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*$",
+      "title": "Reality Xhttp Path",
+      "type": "string"
+    },
     "relay_only": {
       "default": false,
       "title": "Relay Only",

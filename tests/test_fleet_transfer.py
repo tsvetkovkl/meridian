@@ -33,6 +33,7 @@ from meridian.core.topology import (
     EgressOverrideIntent,
     ExitIntent,
     ProtocolPathIntent,
+    RoutingGatewayIntent,
     SetupIntent,
     TransparentRelayIntent,
 )
@@ -361,6 +362,47 @@ class TestRoundTrip:
         assert (cluster.panel, cluster.workloads, cluster.managed_bindings, cluster.allocations) == before
         xhttp = next(path for path in _applied(apply).exits[0].paths if path.protocol == "xhttp")
         assert xhttp.path == XHTTP_TOKEN
+
+
+def test_gateway_xhttp_document_generates_and_retains_a_private_path(registry: ServerRegistry) -> None:
+    current = _intent(
+        routing_gateways=[
+            RoutingGatewayIntent(
+                id="gateway-a", server_ref="srv-spare", bridge_path_ref="exit-b-reality", relay_only=True
+            )
+        ],
+        transparent_relays=[
+            TransparentRelayIntent(
+                id="relay-b",
+                hop_server_refs=["srv-relay"],
+                exit_ref="exit-b",
+                gateway_ref="gateway-a",
+                protocol_path_ref="exit-b-reality",
+            )
+        ],
+    )
+    edited = parse_fleet_document(_document_text(registry, current))
+    edited["routing_gateways"][0]["reality_xhttp"] = True
+    updated = intent_from_document(edited, current, registry)
+    path = updated.routing_gateways[0].reality_xhttp_path
+    assert re.fullmatch(r"[0-9a-f]{16}", path)
+    assert [change_line(change) for change in intent_changes(current, updated)] == [
+        "~ gateway-a reality_xhttp false -> true"
+    ]
+
+    exported = _document_text(registry, updated)
+    assert "reality_xhttp_path" not in exported and path not in exported
+    assert path in _cluster(updated).secret_values()
+    assert is_sensitive_key("reality_xhttp_path")
+    parsed = parse_fleet_document(exported)
+    assert intent_from_document(parsed, updated, registry) == updated
+
+    parsed["routing_gateways"][0]["reality_xhttp_path"] = "manual-path"
+    with pytest.raises(CoreInputError, match="gateway transport path"):
+        intent_from_document(parsed, updated, registry)
+    del parsed["routing_gateways"][0]["reality_xhttp_path"]
+    parsed["routing_gateways"][0]["reality_xhttp"] = False
+    assert intent_from_document(parsed, updated, registry) == current
 
 
 class TestDiff:

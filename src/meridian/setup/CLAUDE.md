@@ -31,7 +31,7 @@
 - **The bootstrap waits until the service answers** — nginx's reload returns while old workers still serve the self-signed certificate, so the observation right after a fresh install failed until a resume.
 - **The bootstrap needs an agent build first** — `require_agent_build()` refuses before provisioning, or a source install leaves a running service with no nodes.
 - **Never add credential-shaped fields to `SetupDraft`.**
-- **The fleet document never sets what it hides** — it writes names for `srv-*` IDs and drops transport paths; import refuses a `path:` key, and every value read before validation guards its own shape.
+- **The fleet document never sets what it hides** — it writes names for `srv-*` IDs and drops transport paths; import refuses `path:` and `reality_xhttp_path:` keys, carries saved tokens by stable role, and every value read before validation guards its own shape.
 - **Preserve every intent field through `SetupDraft.from_intent()`/`to_intent()`** and when the wizard re-asks roles (relay ports, egress overrides, server metadata), or review drops them silently.
 - **Do not skip stages** — presentation adapters call `SetupDraftService`; remote checkpoints live in typed cluster state, not `setup.json`.
 - **Readiness separates confirmed drift from unavailable evidence**, and control-service readiness requires a current certificate naming the service (its domain, else the IP): an exit's IP certificate once replaced a panel domain's while readiness only read the attestation.

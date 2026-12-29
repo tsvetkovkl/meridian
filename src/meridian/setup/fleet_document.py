@@ -18,8 +18,10 @@ from pydantic import ValidationError
 
 from meridian.core.fleet_document import (
     FLEET_DOCUMENT_SCHEMA,
+    OMITTED_GATEWAY_FIELDS,
     OMITTED_PATH_FIELDS,
     OMITTED_WEB_PROXY_FIELDS,
+    document_gateways,
     document_paths,
     document_web_proxies,
     intent_server_refs,
@@ -61,6 +63,9 @@ def fleet_document(intent: SetupIntent, registry: ServerRegistry) -> dict[str, A
     for path in document_paths(data):
         for field in OMITTED_PATH_FIELDS:
             path.pop(field, None)
+    for gateway in document_gateways(data):
+        for field in OMITTED_GATEWAY_FIELDS:
+            gateway.pop(field, None)
     for web_proxy in document_web_proxies(data):
         for field in OMITTED_WEB_PROXY_FIELDS:
             web_proxy.pop(field, None)
@@ -98,6 +103,11 @@ def intent_from_document(document: dict[str, Any], current: SetupIntent, registr
             "The fleet file lists transport paths, which Meridian keeps itself",
             hint="Remove the `path:` lines from exits' paths; import keeps the saved paths and generates new ones.",
         )
+    if any(field in gateway for gateway in document_gateways(data) for field in OMITTED_GATEWAY_FIELDS):
+        raise CoreInputError(
+            "The fleet file lists a gateway transport path, which Meridian keeps itself",
+            hint="Remove `reality_xhttp_path`; use `reality_xhttp: true` to enable the transport.",
+        )
     listed_proxy = sorted(
         {field for proxy in document_web_proxies(data) for field in proxy if field in OMITTED_WEB_PROXY_FIELDS}
     )
@@ -131,6 +141,7 @@ def intent_from_document(document: dict[str, Any], current: SetupIntent, registr
         for key in ("profile_title", "update_interval_hours", "owner_contact"):
             data["delivery"].setdefault(key, getattr(current.delivery, key))
     _carry_transport_paths(data, current)
+    _carry_gateway_transport_paths(data, current)
     _carry_web_proxy_base_paths(data, current)
     try:
         intent = SetupIntent.model_validate(data)
@@ -163,6 +174,18 @@ def _carry_transport_paths(data: dict[str, Any], current: SetupIntent) -> None:
                 None,
             )
             path["path"] = previous.path if previous is not None and previous.path else secrets.token_hex(8)
+
+
+def _carry_gateway_transport_paths(data: dict[str, Any], current: SetupIntent) -> None:
+    """Keep an enabled gateway's transport token by stable ID, else generate one."""
+    gateways = {gateway.id: gateway for gateway in current.routing_gateways}
+    for gateway in document_gateways(data):
+        if gateway.get("reality_xhttp") is not True:
+            continue
+        previous = gateways.get(str(gateway.get("id", "")))
+        gateway["reality_xhttp_path"] = (
+            previous.reality_xhttp_path if previous and previous.reality_xhttp else secrets.token_hex(8)
+        )
 
 
 def _carry_web_proxy_base_paths(data: dict[str, Any], current: SetupIntent) -> None:

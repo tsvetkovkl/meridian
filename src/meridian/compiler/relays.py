@@ -18,7 +18,7 @@ from meridian.compiler.models import (
 )
 from meridian.compiler.names import exit_places, host_remark
 from meridian.compiler.self_steal import SelfStealDecoy
-from meridian.core.topology import DEFAULT_TLS_FINGERPRINT, SetupIntent, path_fingerprints
+from meridian.core.topology import DEFAULT_TLS_FINGERPRINT, RoutingGatewayIntent, SetupIntent, path_fingerprints
 
 
 @dataclass(frozen=True)
@@ -194,7 +194,11 @@ def compile_relays(
         fingerprints = (
             [DEFAULT_TLS_FINGERPRINT] if relay.gateway_ref else path_fingerprints(path.protocol, path.fingerprint)
         )
+        reality_xhttp = isinstance(exit_, RoutingGatewayIntent) and exit_.reality_xhttp
+        transport_path = exit_.reality_xhttp_path if isinstance(exit_, RoutingGatewayIntent) else path.path
         place = "Smart routing" if relay.gateway_ref else places[exit_.id]
+        if reality_xhttp:
+            place += " · XHTTP"
         if relay.gateway_ref and len(intent.routing_gateways) > 1:
             place = f"{exit_.id} · {place}"
         for index, fingerprint in enumerate(fingerprints):
@@ -214,7 +218,8 @@ def compile_relays(
                         protocol=path.protocol,
                         sni=relay.reality_sni or path.reality_sni or path.tls_sni,
                         host=path.host,
-                        path=f"/{path.path}" if path.path else "",
+                        path=f"/{transport_path}" if transport_path else "",
+                        reality_xhttp=reality_xhttp,
                         fingerprint=fingerprint,
                         security_layer="TLS" if path.protocol in {"xhttp", "wss"} else "DEFAULT",
                         **fingerprint_copy_fields(index),

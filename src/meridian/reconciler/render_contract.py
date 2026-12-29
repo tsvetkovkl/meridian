@@ -8,7 +8,7 @@ _RENDERER_MANIFEST = {
     "schema": "meridian.renderer-contract/v1",
     "compiler": COMPILER_VERSION,
     "agent-runtime": "capacity-telemetry-v13",
-    "agent-spec": "telegram-web-proxy-v5",
+    "agent-spec": "reality-xhttp-v6",
     "control-subscriptions": "reality-xhttp-v12",
     "control-commands": "cut-off-disclosures-v8",
     "pwa": "telegram-web-proxy-v9",
@@ -20,7 +20,7 @@ _RENDERER_MANIFEST = {
     "realm": "neutral-systemd-musl-v3",
     "web-proxy": "telemt-web-v2",
     "server-baseline": "lean-packages-v4",
-    "xray-workload": "gateway-names-v10",
+    "xray-workload": "reality-xhttp-v11",
 }
 
 RENDERER_CONTRACT = "meridian.renderer-contract/v1@sha256:" + canonical_hash(_RENDERER_MANIFEST)

@@ -59,6 +59,7 @@ _SENSITIVE_EXACT_KEYS = {
     "sessiontoken",
     "id_token",
     "idtoken",
+    "reality_xhttp_path",
 }
 
 _JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b")

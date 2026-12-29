@@ -87,6 +87,8 @@ def compile_routing_gateways(
             )
 
         gateway = plan.gateway
+        if gateway.reality_xhttp and (not gateway.relay_only or intent.control.backend != "meridian"):
+            raise TopologyCompileError("XHTTP over Reality requires a Meridian relay-only gateway.")
         entry_path = plan.entry_path
         profile_id = f"profile:{gateway.id}"
         inbound_id = f"inbound:{gateway.id}:{entry_path.id}"
@@ -105,6 +107,8 @@ def compile_routing_gateways(
             public_port=entry_path.public_port,
             reality_sni=entry_path.reality_sni,
             reality_server_names=[entry_path.reality_sni],
+            reality_xhttp=gateway.reality_xhttp,
+            path=gateway.reality_xhttp_path,
         )
         builder.add(
             profile_id,
