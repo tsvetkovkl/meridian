@@ -26,14 +26,20 @@ def test_invalid_authority(url: str) -> None:
         panel_authority(url)
 
 
-@pytest.mark.parametrize("protected,remote", [(False, "/run/meridian-admin.sock"), (True, "/run/meridian-admin/panel.sock")])
-def test_ssh_arguments(tmp_path: Path, protected: bool, remote: str) -> None:
-    panel = PanelConfig(url="https://panel.example.test/", server_ip="192.0.2.1", ssh_user="admin", ssh_port=2222)
-    args = ssh_tunnel_args(panel, tmp_path / "t.sock", protected=protected)
-    assert args[-1] == "admin@192.0.2.1"
-    assert f"{tmp_path / 't.sock'}:{remote}" in args
+def test_ssh_arguments(tmp_path: Path) -> None:
+    panel = PanelConfig(url="https://panel.example.test/", server_ip="192.0.2.1", ssh_user="root", ssh_port=2222)
+    args = ssh_tunnel_args(panel, tmp_path / "t.sock")
+    assert args[-1] == "root@192.0.2.1"
+    assert f"{tmp_path / 't.sock'}:/run/meridian-admin/panel.sock" in args
+    assert not any(arg.endswith(":/run/meridian-admin.sock") for arg in args)
     assert "StrictHostKeyChecking=yes" in args
     assert "ExitOnForwardFailure=yes" in args
+
+
+def test_protected_tunnel_refuses_non_root_login(tmp_path: Path) -> None:
+    panel = PanelConfig(url="https://panel.example.test/", server_ip="192.0.2.1", ssh_user="admin")
+    with pytest.raises(ValueError, match="root SSH login"):
+        ssh_tunnel_args(panel, tmp_path / "t.sock")
 
 
 def _exchange(proxy: PanelProxy, request: bytes) -> bytes:

@@ -601,14 +601,30 @@ def test_private_admin_only_is_reviewed_without_changing_user_endpoints() -> Non
     ]
 
 
-def test_private_admin_bootstrap_requires_proxy_before_remote_changes(monkeypatch) -> None:
+@pytest.mark.parametrize("user,proxy,expected", [
+    ("root", False, "requires a working SSH tunnel"),
+    ("admin", True, "requires a root SSH login"),
+    ("root", True, "protected admin socket is not ready"),
+])
+def test_private_admin_bootstrap_requires_proxy_before_remote_changes(
+    monkeypatch, user: str, proxy: bool, expected: str,
+) -> None:
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
     from meridian.cluster import ClusterConfig
     from meridian.reconciler.resources import ResourceReconcileError
     from meridian.servers import ServerEntry
+    from meridian.setup import control_service
     from meridian.setup.control_service import bootstrap_control_service
     from tests.support.mock_connection import MockConnection
 
     monkeypatch.delenv("MERIDIAN_ADMIN_PROXY", raising=False)
+    if proxy:
+        monkeypatch.setenv("MERIDIAN_ADMIN_PROXY", "http://127.0.0.1:12345")
+        monkeypatch.setattr(control_service, "control_client", lambda cluster: nullcontext(
+            SimpleNamespace(owner_status=lambda: None),
+        ))
     intent = _intent()
     data = intent.model_dump(mode="json")
     data["control"]["private_admin_only"] = True
@@ -617,10 +633,11 @@ def test_private_admin_bootstrap_requires_proxy_before_remote_changes(monkeypatc
     cluster = ClusterConfig()
     cluster.panel.server_ip, cluster.panel.api_token, cluster.panel.secret_path = ADDRESS, "token", "secret"
     cluster.panel.url = f"https://{ADDRESS}/secret"
-    connection = MockConnection()
-    with pytest.raises(ResourceReconcileError, match="requires a working SSH tunnel"):
+    connection = MockConnection().when("test -S /run/meridian-admin/panel.sock", rc=1)
+    with pytest.raises(ResourceReconcileError, match=expected):
         bootstrap_control_service(
-            payload, plan, cluster, ServerEntry(host=ADDRESS, user="root", id="srv-a"), connection,
+            payload, plan, cluster, ServerEntry(host=ADDRESS, user=user, id="srv-a"), connection,
             harden=True, reality_port=10443, reality_sni="www.example.com",
         )
-    assert not connection.calls
+    assert connection.calls == (["test -S /run/meridian-admin/panel.sock"] if proxy and user == "root" else [])
+    assert not connection.write_map

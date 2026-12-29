@@ -17,6 +17,8 @@ from meridian.provision.ensure import (
 )
 from meridian.provision.nginx_render import (
     ADMIN_TUNNEL_DIRECTORY,
+    ADMIN_TUNNEL_SOCKET,
+    LEGACY_ADMIN_TUNNEL_SOCKET,
     render_nginx_http_config,
     render_nginx_ip_config,
     render_nginx_stream_config,
@@ -493,6 +495,12 @@ class ConfigureNginx:
                 detail=f"Failed to start nginx: {result.stderr.strip()}",
             )
 
+        # The master may finish a graceful reload after systemctl returns.
+        # Never unlink an arbitrary old path: require nginx to retire its listener.
+        socket_result = verify_admin_socket_cutover(conn)
+        if socket_result is not None:
+            return StepResult(name=self.name, status="failed", detail=socket_result)
+
         from meridian.provision.page_retirement import retire_page_artifacts
 
         retired = retire_page_artifacts(conn)
@@ -538,6 +546,23 @@ def ensure_admin_socket_directory(conn: ServerConnection) -> str | None:
     )
     if checked.returncode != 0:
         return "The private admin runtime directory could not be verified as root:root mode 0700."
+    return None
+
+
+def verify_admin_socket_cutover(conn: ServerConnection) -> str | None:
+    """Require the protected socket and the absence of the old path after reload."""
+    current = shlex.quote(ADMIN_TUNNEL_SOCKET)
+    legacy = shlex.quote(LEGACY_ADMIN_TUNNEL_SOCKET)
+    # Reload is asynchronous on the supported nginx packages.
+    checked = conn.run(
+        f"for i in $(seq 1 10); do "
+        f"if test -S {current} && test ! -L {current} && "
+        f"test ! -e {legacy} && test ! -L {legacy}; "
+        "then exit 0; fi; sleep 1; done; exit 1",
+        timeout=20,
+    )
+    if checked.returncode != 0:
+        return "Admin socket cutover not verified: check the protected listener and the legacy socket path."
     return None
 
 

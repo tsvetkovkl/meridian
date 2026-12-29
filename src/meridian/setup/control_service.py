@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import secrets
+import shlex
 import uuid
 from collections.abc import Callable, Mapping
 
@@ -38,6 +39,7 @@ from meridian.diagnostics.network import certificate_validation_error
 from meridian.health import ReadinessTimeout, poll_until_ready
 from meridian.host_runtime import CONTROL_SERVICE_STATE_DIR
 from meridian.provision.ensure import ensure_file_content
+from meridian.provision.nginx_render import ADMIN_TUNNEL_SOCKET
 from meridian.provision.tls import certificate_inspection_command, certificate_names_host
 from meridian.reconciler.control_service_driver import xray_subscription_is_valid
 from meridian.reconciler.meridian_drivers import MeridianDriverContext, build_meridian_drivers
@@ -149,6 +151,11 @@ def bootstrap_control_service(
             category="user",
         )
     if payload.private_admin_only:
+        if entry.user != "root":
+            raise ResourceReconcileError(
+                "Private administration requires a root SSH login for the protected socket.",
+                category="user",
+            )
         if (
             not harden or not cluster.panel.api_token or not cluster.panel.secret_path
             or cluster.panel.server_ip != entry.host
@@ -169,6 +176,14 @@ def bootstrap_control_service(
                 hint="Verify MERIDIAN_ADMIN_PROXY and keep the SSH tunnel open.",
                 category="user",
             ) from exc
+        # Upgrades from the legacy-only ingress must deploy the staged dual
+        # listener first, before an apply can remove the old socket.
+        if connection.run(f"test -S {shlex.quote(ADMIN_TUNNEL_SOCKET)}", timeout=15).returncode != 0:
+            raise ResourceReconcileError(
+                "The protected admin socket is not ready; no ingress changes applied.",
+                hint="Deploy the staged socket migration and verify its SSH tunnel before cutting over.",
+                category="user",
+            )
     if any(isinstance(resource.payload, AgentRuntimePayload) for resource in plan.resources):
         # Found only once the first agent installed, a missing build left a service with no nodes.
         require_agent_build()

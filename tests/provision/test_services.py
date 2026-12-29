@@ -358,6 +358,9 @@ class TestConfigureNginx:
         create = next(i for i, call in enumerate(conn.calls) if "systemd-tmpfiles --create" in call)
         validate = next(i for i, call in enumerate(conn.calls) if "nginx -t" in call)
         assert create < validate
+        reload = next(i for i, call in enumerate(conn.calls) if "reload-or-restart nginx" in call)
+        cutover = next(i for i, call in enumerate(conn.calls) if "test ! -e /run/meridian-admin.sock" in call)
+        assert reload < cutover
 
     def test_refuses_new_listener_if_private_directory_cannot_be_verified(self):
         conn = _nginx_conn(cert_exists=True)
@@ -368,6 +371,15 @@ class TestConfigureNginx:
         assert "0700" in result.detail
         assert "/etc/nginx/conf.d/meridian-http.conf" not in conn.write_map
         assert not any("reload-or-restart nginx" in call for call in conn.calls)
+
+    def test_fails_if_legacy_socket_is_not_retired(self):
+        conn = _nginx_conn(cert_exists=True)
+        conn.when("test ! -e /run/meridian-admin.sock", rc=1)
+        result = ConfigureNginx(domain="", ip_mode=True, server_ip="198.51.100.1").run(
+            conn, ProvisionContext(ip="198.51.100.1"),
+        )
+        assert result.status == "failed"
+        assert "cutover not verified" in result.detail
 
     @pytest.mark.parametrize(
         ("domain", "san"),

@@ -8,7 +8,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
-- Stage a root-only administration socket at `/run/meridian-admin/panel.sock` under a `0700` runtime directory recreated by systemd-tmpfiles. For migration, root SSH sessions can opt in with `MERIDIAN_ADMIN_PROTECTED_SOCKET=1 meridian panel --tunnel`; the existing socket remains available until a separate cutover. This stage alone does not eliminate the legacy local ingress.
+- The administration tunnel uses the sole root-only socket `/run/meridian-admin/panel.sock` under a `0700` runtime directory recreated by systemd-tmpfiles. The temporary migration environment variable and legacy listener are removed; apply verifies the protected socket exists and the old path is absent after nginx reload. Existing private-only installations must first deploy the dual-listener migration and use the protected tunnel for the cutover. Root SSH login is required. Public subscription and agent routes are unchanged.
 
 - Experimental reviewed relay-to-routing-gateway topology via `gateway_ref`, sharing the gateway's Reality inbound and restricting its relay ingress to the last hop. Use `meridian relay add --gateway GATEWAY` for a single hop; the setup wizard does not yet create this topology. Direct gateway access remains the default. With reviewed `relay_only: true` on a gateway, the direct VPN listener route and subscription endpoint are removed, while the loopback inbound remains reachable through source-restricted relay ingress. Requires hardening and at least one gateway-targeted relay; this does not close the panel or exit endpoints.
 
