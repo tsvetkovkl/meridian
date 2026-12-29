@@ -8,6 +8,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Development-only `scripts/diagnose_mtu.py SOURCE DESTINATION` collects per-peer IPv4 route and TCP MTU/MSS evidence and runs bounded DF echo probes with small-packet controls over SSH. It reports unavailable or mixed evidence separately from possible size-dependent loss, makes no persistent changes, and does not infer filtering or automatically lower MTU.
+
 - Reviewed `control.disable_legacy_uuid_links: true` disables legacy UUID-to-subscription redirects in the control service, including uppercase UUIDs and old page suffixes. Canonical subscription tokens, proxy credentials and shared PWA assets stay unchanged. Defaults to false for existing imports; an older fleet file without the setting preserves the current choice.
 
 - Bound public connection-page and subscription request rates in nginx (20 requests/s per trusted PROXY source, 200 requests/s per control server, with bursts of 60 and 400). Excess requests return 429 with Retry-After and no-store headers. On the ordinary loopback TLS listener only the aggregate limit applies. Admin, agent, ACME and VPN transport paths remain unaffected; existing legacy UUID links remain compatible.
