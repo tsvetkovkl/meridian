@@ -694,13 +694,14 @@ meridian token revoke TOKEN_ID [--yes] [--json]
 显示网页面板的地址；在面板还没有所有者时，同时显示一次性设置链接。
 
 ```
-meridian panel [--setup-link] [--tunnel]
+meridian panel [--setup-link] [--tunnel [--open]]
 ```
 
 | 标志 | 默认值 | 说明 |
 |------|---------|-------------|
 | `--setup-link` | | 即使面板已有所有者，也打印恢复链接：它会设置新密码、关闭登录验证码、移除所有通行密钥，并让所有设备退出登录 |
 | `--tunnel` | | 通过已验证的 SSH 连接打开面板私有入口的本地 HTTPS CONNECT 代理。请在独立浏览器配置中使用打印的代理和原面板地址。保持终端开启；Ctrl+C 关闭隧道。其他目标会被拒绝。 |
+| `--open` | | 与 `--tunnel` 一起使用，从 WSL 启动 Windows Edge 的新隐私配置文件，或启动 Linux 上受支持的 Chromium 系浏览器。保持终端开启。如果启动失败，请手动使用打印的代理和面板地址。设置和恢复链接需手动打开。 |
 
 如需让 CLI 的控制服务请求也通过同一个 SSH 隧道，请在第二个终端设置 `MERIDIAN_ADMIN_PROXY=http://127.0.0.1:PORT`，使用打印的端口。设置后 CLI 不会回退到公开入口。取消设置即可恢复普通访问。
 

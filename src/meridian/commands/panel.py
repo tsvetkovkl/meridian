@@ -13,10 +13,13 @@ from meridian.cluster import ClusterConfig
 from meridian.console import err_console, fail
 from meridian.control.client import ControlClient, ControlServiceError, ControlServiceNotFound
 from meridian.core.errors import LocalStateError, RemnawaveFleetError
+from meridian.panel_browser import open_admin_browser
 
 
-def run(*, setup_link: bool = False, tunnel: bool = False) -> None:
+def run(*, setup_link: bool = False, tunnel: bool = False, open_browser: bool = False) -> None:
     """Print the web panel's URL; a setup link only on request or first use."""
+    if open_browser and not tunnel:
+        fail("--open requires --tunnel.", hint_type="user")
     try:
         cluster = ClusterConfig.load()
     except (LocalStateError, OSError, ValueError) as exc:
@@ -33,6 +36,11 @@ def run(*, setup_link: bool = False, tunnel: bool = False) -> None:
                 err_console.print(f"  Browser HTTPS CONNECT proxy: [bold]{escape(proxy)}[/bold]")
                 err_console.print(f"  CLI (another terminal): export MERIDIAN_ADMIN_PROXY={escape(proxy)}")
                 err_console.print("  Use this proxy in a dedicated browser profile. Keep this terminal open; Ctrl+C closes it.")
+                if open_browser:
+                    if open_admin_browser(panel.display_url, proxy):
+                        err_console.print("  Browser received the panel address. Use the printed setup link manually if required.")
+                    else:
+                        err_console.print("  Browser launch not confirmed. Open the printed URL manually through the proxy.")
                 process.wait()
                 fail("SSH panel tunnel closed unexpectedly.", hint_type="user")
         else:

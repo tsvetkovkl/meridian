@@ -7,7 +7,7 @@ sidebar:
 
 Manage people from any browser in the built-in [web panel](#web-panel) (`meridian panel`) or from the terminal with `meridian client`. Both operate directly on the same service-owned accounts in SQLite — no `apply` or SSH is required.
 
-On fleets with the private administration ingress, `meridian panel --tunnel` opens a local browser proxy through SSH. Use a separate browser profile and retain the original HTTPS address. The tunnel does not change public subscription URLs or disable public administration.
+On fleets with the private administration ingress, `meridian panel --tunnel` opens a local browser proxy through SSH. Use a separate browser profile and retain the original HTTPS address. The tunnel does not change public subscription URLs or disable public administration. Use `meridian panel --tunnel --open` to launch a fresh private Edge window from WSL or a supported Chromium-family browser on Linux; keep the tunnel terminal open.
 
 Names may use any script. Lookups match an exact username first, then a unique case-folded username or display name; ambiguous or duplicate names are refused. Batch adds validate every name before writing.
 

@@ -694,13 +694,14 @@ For scraping, explicitly choose `--capability metrics.read`; it reads Prometheus
 Show the web panel's address, and a one-time setup link while it has no owner.
 
 ```
-meridian panel [--setup-link] [--tunnel]
+meridian panel [--setup-link] [--tunnel [--open]]
 ```
 
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--setup-link` | | Print a reset link even though the panel has an owner: it sets a new password, turns the sign-in code off, removes every passkey, and signs out every device |
 | `--tunnel` | | Open a loopback HTTPS CONNECT proxy through verified SSH to the private panel ingress. Use a dedicated browser profile with the printed proxy and the original panel URL. Keep the terminal open; Ctrl+C closes the tunnel. Other destinations are refused. |
+| `--open` | | With `--tunnel`, open a new private Edge profile on Windows from WSL, or a supported Chromium-family desktop browser on Linux. Keep this terminal open. If automatic launch fails, use the printed proxy and panel URL manually. Setup and recovery links are opened manually. |
 
 To send the CLI's control-service requests through the same running SSH tunnel, set `MERIDIAN_ADMIN_PROXY=http://127.0.0.1:PORT` in a second terminal, using the printed port. The CLI does not fall back to public access when this variable is set. Unset it to return to ordinary access.
 

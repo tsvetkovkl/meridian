@@ -146,3 +146,21 @@ def test_panel_without_the_control_service_points_at_migrate(tmp_home, monkeypat
 
     assert result.exit_code == 2
     assert "meridian migrate" in " ".join(_plain(result.output).split())
+
+
+def test_open_without_tunnel_is_refused(tmp_home, monkeypatch) -> None:
+    monkeypatch.setattr(cli, "DISABLE_UPDATE_CHECK", True)
+    result = runner.invoke(app, ["panel", "--open"])
+    assert result.exit_code == 2
+    assert "--open requires --tunnel" in _plain(result.output)
+
+
+def test_panel_open_dispatches_tunnel(tmp_home, monkeypatch) -> None:
+    from unittest.mock import Mock
+
+    monkeypatch.setattr(cli, "DISABLE_UPDATE_CHECK", True)
+    run = Mock()
+    monkeypatch.setattr("meridian.commands.panel.run", run)
+    result = runner.invoke(app, ["panel", "--tunnel", "--open"])
+    assert result.exit_code == 0
+    run.assert_called_once_with(setup_link=False, tunnel=True, open_browser=True)

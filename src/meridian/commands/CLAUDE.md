@@ -1,5 +1,6 @@
 # commands — One module per subcommand
 ## Design decisions
+- `panel --tunnel --open` starts the browser only after the verified SSH proxy and owner status are ready; a browser failure does not close the tunnel.
 - CLI registration parses flags and delegates to command modules; client registration lives in `cli_client.py`.
 - Fleet commands edit topology and use `_helpers.apply_reviewed_intent()` with the reviewed hash. Operator-owned service edits never apply topology.
 - Every person is service-owned. `client add` POSTs validated `UserCreate` requests; remove DELETEs one person or uses the existing bulk preview/commit for several.

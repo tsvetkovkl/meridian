@@ -7,7 +7,7 @@ sidebar:
 
 你可以在任意浏览器中通过内置[网页面板](#网页面板)（`meridian panel`）或在终端中用 `meridian client` 管理人员。两者直接操作控制服务 SQLite 中的同一套账户，无需 `apply` 或 SSH。
 
-对于具有私有管理入口的集群，`meridian panel --tunnel` 通过 SSH 打开本地浏览器代理。使用独立浏览器配置并保留原 HTTPS 地址。隧道不会更改公开订阅 URL，也不会关闭公开管理入口。
+对于具有私有管理入口的集群，`meridian panel --tunnel` 通过 SSH 打开本地浏览器代理。使用独立浏览器配置并保留原 HTTPS 地址。隧道不会更改公开订阅 URL，也不会关闭公开管理入口。 使用 `meridian panel --tunnel --open` 从 WSL 自动启动新的 Edge 隐私窗口，或在 Linux 上启动受支持的 Chromium 系浏览器；保持隧道终端开启。
 
 名称可使用任意文字。查找优先精确匹配 `username`，否则按不区分大小写的用户名或显示名称唯一匹配；有歧义或已存在的名称会被拒绝。批量添加会在写入前校验所有名称。
 

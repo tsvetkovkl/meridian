@@ -741,14 +741,12 @@ def panel_cmd(
         help="Print a one-time setup or recovery link (replaces an existing password, TOTP, and passkeys, and signs out all devices)",
     ),
     tunnel: bool = typer.Option(False, "--tunnel", help="Open a local HTTPS CONNECT proxy over verified SSH"),
+    open_browser: bool = typer.Option(False, "--open", help="Open an isolated browser with --tunnel"),
 ) -> None:
     """Show the fleet's web panel URL, with a one-time setup link until it has an owner"""
     from meridian.commands.panel import run
 
-    if tunnel:
-        run(setup_link=setup_link, tunnel=True)
-    else:
-        run(setup_link=setup_link)
+    run(setup_link=setup_link, tunnel=tunnel, open_browser=open_browser)
 
 
 @app.command("teardown", rich_help_panel=ADVANCED)
