@@ -702,6 +702,8 @@ meridian panel [--setup-link] [--tunnel]
 | `--setup-link` | | Print a reset link even though the panel has an owner: it sets a new password, turns the sign-in code off, removes every passkey, and signs out every device |
 | `--tunnel` | | Open a loopback HTTPS CONNECT proxy through verified SSH to the private panel ingress. Use a dedicated browser profile with the printed proxy and the original panel URL. Keep the terminal open; Ctrl+C closes the tunnel. Other destinations are refused. |
 
+To send the CLI's control-service requests through the same running SSH tunnel, set `MERIDIAN_ADMIN_PROXY=http://127.0.0.1:PORT` in a second terminal, using the printed port. The CLI does not fall back to public access when this variable is set. Unset it to return to ordinary access.
+
 The setup link works once, for 15 minutes; open it to choose the owner's password. Once the panel has an owner, `panel` prints the address and whether a sign-in code is on. Treat both the address and a setup link like passwords. In the web panel you manage people, notices, language, privacy, and API tokens; servers, revisions, and topology settings are read-only there. See [Web panel](/en/client-management/#web-panel).
 
 ### meridian teardown

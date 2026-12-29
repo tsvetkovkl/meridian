@@ -31,6 +31,7 @@ def run(*, setup_link: bool = False, tunnel: bool = False) -> None:
             with open_panel_tunnel(cluster.panel) as (proxy, process):
                 print_panel_access(cluster, setup_link=setup_link, proxy=proxy)
                 err_console.print(f"  Browser HTTPS CONNECT proxy: [bold]{escape(proxy)}[/bold]")
+                err_console.print(f"  CLI (another terminal): export MERIDIAN_ADMIN_PROXY={escape(proxy)}")
                 err_console.print("  Use this proxy in a dedicated browser profile. Keep this terminal open; Ctrl+C closes it.")
                 process.wait()
                 fail("SSH panel tunnel closed unexpectedly.", hint_type="user")

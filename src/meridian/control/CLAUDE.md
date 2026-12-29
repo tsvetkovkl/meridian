@@ -5,6 +5,7 @@ Owner console assets: `ui/CLAUDE.md`. Formats: `formats/CLAUDE.md`.
 - Schema 26 seeds display names once from the latest applied revision. Empty names show usernames; creation can assign Latin usernames, and writes refuse folded name/username clashes atomically.
 - Every person can be removed, reissued and rotated through the same API. Bulk deletion freezes all selected people and deletes them in one transaction, without local topology proposals.
 - `people_intent.py` reads the applied topology for fleet views only; revisions never determine ownership.
+- `MERIDIAN_ADMIN_PROXY` opts deployer control clients into a loopback SSH proxy without public fallback; it never changes agent or subscription routing.
 - The stdlib loopback HTTP server sits behind nginx's secret ingress. Cataloged routes drive dispatch, capabilities, schemas and OpenAPI.
 - Authenticated API replies carry the installed version header for narrow compatibility checks; anonymous and subscription responses never expose it.
 - Store migrations are self-contained forward steps under the initialization transaction; newer schemas are refused, never downgraded.

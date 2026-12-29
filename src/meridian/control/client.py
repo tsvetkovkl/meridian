@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from types import TracebackType
 from typing import Any
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit
 
 import httpx
 
@@ -168,6 +169,28 @@ class ControlServiceScopeError(ControlServiceAuthError):
     """The token is valid, but its scope does not cover the request."""
 
 
+def configured_admin_proxy() -> str | None:
+    """Opt-in local admin proxy; never fall back to a public route when configured."""
+    value = os.environ.get("MERIDIAN_ADMIN_PROXY")
+    if not value:
+        return None
+    try:
+        parsed = urlsplit(value)
+        if (
+            parsed.scheme == "http" and parsed.hostname == "127.0.0.1"
+            and parsed.port and not parsed.username and not parsed.password
+            and not parsed.path and not parsed.query and not parsed.fragment
+        ):
+            return value
+    except ValueError:
+        pass
+    raise ControlServiceError(
+        "Invalid MERIDIAN_ADMIN_PROXY; expected http://127.0.0.1:PORT.",
+        hint="Use the local proxy printed by meridian panel --tunnel.",
+        category="user",
+    )
+
+
 class ControlClient:
     """Typed calls to one control service; `url` includes the secret path."""
 
@@ -175,6 +198,8 @@ class ControlClient:
         self, url: str, token: str, *, timeout: float = 20.0, verify: bool | str = True,
         report_mutations: bool = True, proxy: str | None = None,
     ) -> None:
+        if proxy is None:
+            proxy = configured_admin_proxy()
         self.url = url.rstrip("/")
         self.service_version = ""
         self.has_service_response = False
