@@ -50,7 +50,9 @@ from meridian.diagnostics.control_service import (
 )
 from meridian.diagnostics.evidence import check_from_result, finding, finish_check
 from meridian.diagnostics.exit_dns import check_exit_dns
+from meridian.diagnostics.mtu_probe import peer_ipv4
 from meridian.diagnostics.network import resolve_hostname
+from meridian.diagnostics.path_mtu import check_path_mtu
 from meridian.diagnostics.preflight import collect_preflight
 from meridian.host_runtime import (
     AGENT_UNIT,
@@ -78,6 +80,7 @@ def run(
     domain: str = "",
     ai: bool = False,
     repair: bool = False,
+    mtu_to: str = "",
     yes: bool = False,
 ) -> None:
     """Check one server (or the whole fleet) and exit 0 / 4 findings / 3 inconclusive."""
@@ -86,6 +89,12 @@ def run(
     except ValueError as exc:
         with error_context("check"):
             fail(str(exc), hint_type="user")
+    if mtu_to and (not target or repair or yes or sni or domain):
+        with error_context("check"):
+            fail(
+                "--mtu-to needs a source server and cannot be combined with --repair, --yes, --domain, or --sni",
+                hint_type="user",
+            )
     if repair and (sni or domain or ai):
         with error_context("check"):
             fail("--repair cannot be combined with --domain, --sni, or --ai", hint_type="user")
@@ -109,7 +118,10 @@ def run(
     registry = ServerRegistry(SERVER_PROFILES_FILE)
     with error_context("check", timer=operation.timer):
         cluster = load_cluster()
-        reports = _collect(cluster, registry, target, user=user, port=parsed_ssh_port, sni=sni, domain=domain)
+        if mtu_to:
+            reports = [_mtu_report(cluster, registry, target, mtu_to, user=user, port=parsed_ssh_port)]
+        else:
+            reports = _collect(cluster, registry, target, user=user, port=parsed_ssh_port, sni=sni, domain=domain)
     result = combine_health_reports(reports)
     summary = _summary("Health check" if len(reports) > 1 else _TITLES[reports[0].scope], result.verdict, result.counts)
     if is_json_mode():
@@ -130,6 +142,36 @@ def run(
         _copy_ai_prompt(result)
     if result.exit_code:
         raise typer.Exit(result.exit_code)
+
+
+def _mtu_report(
+    cluster: ClusterConfig, registry: ServerRegistry, target: str, peer: str, *, user: str, port: int
+) -> HealthReport:
+    intent = cluster.topology_intent
+    source = registry.find(target)
+    destination = registry.find(peer)
+    refs = fleet_server_refs(intent) if intent is not None else []
+    if (
+        intent is None or source is None or destination is None
+        or source.id not in refs or destination.id not in refs
+    ):
+        fail("--mtu-to requires two saved servers in the selected fleet", hint_type="user")
+    if source.id == destination.id or source.host == destination.host:
+        fail("--mtu-to requires two distinct servers", hint_type="user")
+    try:
+        address = peer_ipv4(destination.host)
+    except ValueError:
+        fail("--mtu-to currently requires a saved peer with a unicast IPv4 address", hint_type="user")
+    _announce(source)
+    conn = connection_for_entry(source, user=user, port=port)
+    check = check_path_mtu(conn, address)
+    return health_report(
+        f"{source.name or source.host} -> {destination.name or destination.host}",
+        "server",
+        [check],
+        server_ref=source.id,
+        roles=server_roles(intent, source.id),
+    )
 
 
 def _collect(

@@ -75,3 +75,43 @@ def test_ssh_probe_limits_transmitted_packets_even_on_loss(monkeypatch, capsys) 
     monkeypatch.setattr(subprocess, "run", run)
     assert main(["root@198.51.100.10", "198.51.100.20"]) == 0
     assert "POSSIBLE SIZE-DEPENDENT LOSS:" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("replies", "expected_status"),
+    [
+        ([3] * 8, "passed"),
+        ([3, 3, 3, 3, 3, 0, 0, 3], "warning"),
+        ([0] * 8, "skipped"),
+    ],
+)
+def test_path_mtu_uses_shared_verification_contract(replies, expected_status) -> None:
+    from meridian.diagnostics.path_mtu import check_path_mtu
+
+    class Connection:
+        def run(self, command, timeout=30, *, sudo=None):
+            assert timeout == 65 and sudo is False
+            assert 'ss -4tin dst' in command and 'ss -6tin dst' in command
+            assert '::ffff:$dest' in command
+            assert 'route add' not in command and 'route replace' not in command
+            output = _output(replies).replace(
+                "@@ probe 84",
+                "@@ tcp-before\nmss:1308 pmtu:1456 retrans:0/2\n@@ mtu-probing\n@@ probe 84",
+                1,
+            )
+            return subprocess.CompletedProcess(command, 0, stdout=output, stderr="")
+
+    check = check_path_mtu(Connection(), "198.51.100.20")
+    assert check.status == expected_status
+    assert "pmtu:1456" in check.findings[0].message
+    assert "cumulative retrans" in check.findings[0].message
+
+
+def test_path_mtu_remote_failure_is_skipped() -> None:
+    from meridian.diagnostics.path_mtu import check_path_mtu
+
+    class Connection:
+        def run(self, command, timeout=30, *, sudo=None):
+            return subprocess.CompletedProcess(command, 127, stdout="", stderr="missing ping")
+
+    assert check_path_mtu(Connection(), "198.51.100.20").status == "skipped"

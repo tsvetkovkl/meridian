@@ -584,7 +584,10 @@ With no server, every server in the fleet is checked.
 meridian check [SERVER] [--domain NAME] [--sni HOST] [--user USER]
                [--ssh-port PORT] [--ai] [--json]
 meridian check [CONTROL-SERVER] --repair [--yes] [--user USER] [--ssh-port PORT]
+meridian check SOURCE --mtu-to PEER [--user USER] [--ssh-port PORT] [--json]
 ```
+
+**`--mtu-to PEER`** — runs a separate read-only IPv4 path MTU check from one saved fleet server to another (name or IPv4 address). It needs SSH to the source, not the panel, and inspects route and TCP evidence with bounded DF ping probes. No configuration changes; probes can refresh the kernel's PMTU cache. An ICMP limit is not a TCP throughput measurement. Do not combine with `--repair`, `--yes`, `--domain`, or `--sni`.
 
 `--domain` and `--sni` apply to servers not deployed yet: they check that the domain resolves to the server and that a specific camouflage target is reachable. `--user` and `--ssh-port` override the saved SSH user and port. `--ai` copies an AI-ready diagnostic prompt to the clipboard. `--json` emits one `meridian.output/v1` envelope with a report per server and scope.
 

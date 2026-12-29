@@ -545,3 +545,14 @@ def test_serve_prints_no_banner_and_never_checks_for_updates(monkeypatch, tmp_pa
     assert result.exit_code == 0, result.output
     assert "Meridian v" not in result.output
     assert checks == []
+
+
+@pytest.mark.parametrize("args", [
+    ["check", "--mtu-to", "exit"],
+    ["check", "gateway", "--mtu-to", "exit", "--repair"],
+    ["check", "gateway", "--mtu-to", "exit", "--yes"],
+])
+def test_mtu_check_rejects_invalid_combinations(args) -> None:
+    result = runner.invoke(app, args)
+    assert result.exit_code == 2
+    assert "--mtu-to" in _strip_ansi(result.output)

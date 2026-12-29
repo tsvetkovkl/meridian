@@ -584,7 +584,10 @@ meridian context remove NAME [--yes]
 meridian check [SERVER] [--domain NAME] [--sni HOST] [--user USER]
                [--ssh-port PORT] [--ai] [--json]
 meridian check [CONTROL-SERVER] --repair [--yes] [--user USER] [--ssh-port PORT]
+meridian check SOURCE --mtu-to PEER [--user USER] [--ssh-port PORT] [--json]
 ```
+
+**`--mtu-to PEER`** — بررسی جداگانه و فقط خواندنی MTU مسیر IPv4 بین دو سرور ذخیره‌شده در ناوگان (نام یا IPv4). به SSH منبع نیاز دارد، نه پنل. مسیر، TCP و تعداد محدودی ping با DF بررسی می‌شوند. پیکربندی تغییر نمی‌کند، ولی cache PMTU ممکن است به‌روزرسانی شود. محدودیت ICMP معیار سرعت TCP نیست. با `--repair`، `--yes`، `--domain` یا `--sni` ترکیب نکنید.
 
 `--domain` و `--sni` برای سروری که هنوز deploy نشده اعمال می‌شوند: بررسی می‌کنند که دامنه به سرور ترجمه شود و هدف استتار مشخص‌شده در دسترس باشد. `--user` و `--ssh-port` کاربر و پورت ذخیره‌شدهٔ SSH را بازنویسی می‌کنند. `--ai` یک پرامپت تشخیصی آمادهٔ AI را در clipboard کپی می‌کند. `--json` یک پاکت `meridian.output/v1` شامل گزارش هر سرور و دامنهٔ بررسی چاپ می‌کند.
 

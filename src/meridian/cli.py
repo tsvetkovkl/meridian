@@ -586,6 +586,7 @@ def check_cmd(
     ssh_port: JsonSshPort = None,
     ai: bool = typer.Option(False, "--ai", help="Copy an AI-ready diagnostic prompt to the clipboard"),
     repair: bool = typer.Option(False, "--repair", help="Reinstall and restart a stopped or broken control service"),
+    mtu_to: str = typer.Option("", "--mtu-to", help="Read-only IPv4 path MTU check to a saved fleet peer"),
     yes: Yes = False,
     _json: Json = False,
 ) -> None:
@@ -602,10 +603,11 @@ def check_cmd(
       [cyan]meridian check 198.51.100.10[/cyan]
       [cyan]meridian check ubuntu@198.51.100.20:2222 --sni www.example.com[/cyan]
       [cyan]meridian check --repair[/cyan]
+      [cyan]meridian check gateway --mtu-to exit[/cyan]
     """
     from meridian.commands.health import run
 
-    run(target, user=user, ssh_port=ssh_port, sni=sni, domain=domain, ai=ai, repair=repair, yes=yes)
+    run(target, user=user, ssh_port=ssh_port, sni=sni, domain=domain, ai=ai, repair=repair, mtu_to=mtu_to, yes=yes)
 
 
 @app.command("scan", rich_help_panel=ADVANCED)

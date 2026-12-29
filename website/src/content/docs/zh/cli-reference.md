@@ -584,7 +584,10 @@ meridian context remove NAME [--yes]
 meridian check [SERVER] [--domain NAME] [--sni HOST] [--user USER]
                [--ssh-port PORT] [--ai] [--json]
 meridian check [CONTROL-SERVER] --repair [--yes] [--user USER] [--ssh-port PORT]
+meridian check SOURCE --mtu-to PEER [--user USER] [--ssh-port PORT] [--json]
 ```
+
+**`--mtu-to PEER`** — 在两个已保存的集群服务器之间（名称或 IPv4 地址）执行独立的只读 IPv4 路径 MTU 检查。只需源服务器的 SSH，无需面板。检查路由、TCP 及有限次数的 DF ping，不修改配置，但探测可能刷新内核 PMTU 缓存。ICMP 限制不等于 TCP 吞吐量测量。不可与 `--repair`、`--yes`、`--domain` 或 `--sni` 同用。
 
 `--domain` 和 `--sni` 适用于尚未部署的服务器：检查域名解析到服务器以及特定伪装目标可达。`--user` 和 `--ssh-port` 覆盖保存的 SSH 用户和端口。`--ai` 复制 AI 就绪诊断提示到剪贴板。`--json` 发出单个 `meridian.output/v1` 信封，每个服务器和范围都有一份报告。
 
