@@ -20,7 +20,9 @@ from meridian.reconciler.peer_mtu_observer import PeerMtuObserver
 from meridian.reconciler.peer_route_journal import PeerRouteJournal
 from meridian.reconciler.peer_route_worker_bundle import worker_bundle
 from meridian.reconciler.peer_route_worker_contract import RESTORE_UNIT
-from meridian.reconciler.resources import ResourceAction, ResourceReconcileError, observation_converges, resource_idempotency_key
+from meridian.reconciler.resources import (
+    ResourceAction, ResourceReconcileError, UnresolvedResourceMutation, observation_converges, resource_idempotency_key,
+)
 
 SOURCE = "198.51.100.10"
 PEER = "198.51.100.20"
@@ -258,7 +260,7 @@ class TestPeerMtuApplyCandidate(unittest.TestCase):
                     control.return_value.apply.return_value = failure
                 with self.assertRaises(ResourceReconcileError) as raised:
                     self.candidate.apply(action(), None)
-                assert type(raised.exception) is ResourceReconcileError
+                assert type(raised.exception) is UnresolvedResourceMutation
                 control.return_value.apply.assert_called_once()
 
     def test_unverified_commit_never_returns_receipt(self):
@@ -668,3 +670,160 @@ class TestDetachedRetirementGuard(unittest.TestCase):
                     )
                 assert journal.load() is None and not routes and not enabled
                 assert events == ["disable", "delete"]
+
+
+class TestPeerMtuLifecycle(unittest.TestCase):
+    def setUp(self):
+        from meridian.cluster import ClusterConfig
+        from meridian.reconciler.peer_mtu_lifecycle import PeerMtuLifecycleCandidate
+
+        self.conn = MagicMock()
+        self.connect = MagicMock(return_value=self.conn)
+        self.confirm = MagicMock(return_value=True)
+        self.lifecycle = PeerMtuLifecycleCandidate(
+            "fleet-one", self.connect, {"srv-exit": SOURCE, "srv-control": PEER}, self.confirm
+        )
+        self.cluster = ClusterConfig(fleet_id="fleet-one", active_generation=1)
+
+    def plan(self, *actions):
+        from meridian.compiler.models import (
+            COMPILER_VERSION, DeploymentContract, DeploymentTarget, ResourcePlan, compute_plan_hash,
+        )
+
+        contract = DeploymentContract(
+            server_targets={
+                "srv-exit": DeploymentTarget(host=SOURCE, port=22, user="root"),
+                "srv-control": DeploymentTarget(host=PEER, port=22, user="root"),
+            },
+            runtime_pins={"test": "v1"}, renderer_contract="test",
+        )
+        resources = [item.resource for item in actions]
+        digest = compute_plan_hash(
+            compiler_version=COMPILER_VERSION, intent_hash="a" * 64, resources=resources,
+            deployment_contract=contract,
+        )
+        return ResourcePlan(intent_hash="a" * 64, plan_hash=digest, resources=resources, deployment_contract=contract)
+
+    def bind(self):
+        binding = ManagedResourceBinding(
+            logical_id=action().resource.logical_id, resource_kind="peer_mtu",
+            server_ref="srv-exit", remote_id=REMOTE_ID, active=True, generation=1,
+        )
+        self.cluster.managed_bindings[binding.logical_id + "@1"] = binding
+        return binding
+
+    def replies(self, *data):
+        self.conn.run.side_effect = [CompletedProcess([], 0, item, "") for item in data]
+
+    def test_preflight_new_and_retiring_routes_read_only(self):
+        self.replies(evidence(), snapshot())
+        preview = self.lifecycle.preflight(self.plan(action()), self.cluster)
+        assert preview.desired == ((action().resource.logical_id, "stage"),)
+        assert not preview.retiring and not self.cluster.managed_bindings
+        self.bind()
+        del self.lifecycle.addresses["srv-control"]
+        self.replies(evidence(COMMITTED, [ROUTE]))
+        preview = self.lifecycle.preflight(self.plan(), self.cluster)
+        assert preview.retiring == ((action().resource.logical_id, "reviewed"),)
+        assert not preview.desired and not self.cluster.action_checkpoints
+        self.confirm.assert_not_called()
+
+    def test_old_binding_survives_generation_and_lost_journal_refuses(self):
+        self.bind()
+        self.replies(evidence(), snapshot())
+        with self.assertRaisesRegex(ResourceReconcileError, "Saved binding has no remote ownership"):
+            self.lifecycle.preflight(self.plan(action()), self.cluster)
+        self.replies(evidence(COMMITTED, [ROUTE]))
+        result = self.lifecycle.preflight(self.plan(action()), self.cluster)
+        assert result.desired[0][1] == "already-committed"
+        self.confirm.assert_not_called()
+
+    def test_replacement_or_moved_ssh_target_refused_before_ssh(self):
+        self.bind()
+        with self.assertRaisesRegex(ResourceReconcileError, "retire first"):
+            self.lifecycle.preflight(self.plan(action(1400)), self.cluster)
+        self.lifecycle.addresses["srv-exit"] = PEER
+        with self.assertRaisesRegex(ResourceReconcileError, "SSH target"):
+            self.lifecycle.preflight(self.plan(), self.cluster)
+        self.connect.assert_not_called()
+
+    def test_default_executor_still_refuses_even_with_candidate(self):
+        from meridian.reconciler.resource_executor import execute_resource_plan
+
+        save, fence = MagicMock(), MagicMock()
+        with self.assertRaisesRegex(ResourceReconcileError, "preview-only"):
+            execute_resource_plan(self.plan(action()), self.cluster, {"peer_mtu": self.lifecycle},
+                                  persist=save, fence=fence)
+        save.assert_not_called()
+        assert not fence.mock_calls
+        self.connect.assert_not_called()
+
+    def test_unknown_checkpoint_blocks_new_plan_never_replays(self):
+        from datetime import UTC, datetime
+
+        from meridian.reconciler.resource_executor import _execute_action, refuse_unresolved_pending_plan
+
+        reviewed = action()
+        self.cluster.pending_generation = reviewed.generation
+        self.cluster.pending_plan_hash = reviewed.plan_hash
+        driver, persist = MagicMock(), MagicMock()
+        driver.observe.return_value = observe(evidence(), route_snapshot=snapshot())
+        driver.apply.side_effect = UnresolvedResourceMutation("lost commit")
+        result = _execute_action(
+            reviewed, driver, self.cluster, persist, lambda: datetime.now(UTC),
+            max_unknown_attempts=3, after_apply=None,
+        )
+        assert result.status == "unknown" and result.changed
+        assert self.cluster.action_checkpoints[reviewed.idempotency_key].status == "unknown"
+        driver.apply.assert_called_once()
+        driver.observe.assert_called_once()
+        with self.assertRaisesRegex(ResourceReconcileError, "unresolved"):
+            refuse_unresolved_pending_plan(self.plan(action(1400)), self.cluster)
+
+    def test_old_binding_not_active_in_new_generation_until_commit(self):
+        from datetime import UTC, datetime
+        from meridian.reconciler.resource_executor import _execute_action
+        from meridian.reconciler.resources import build_resource_actions
+
+        old = self.bind()
+        reviewed = build_resource_actions(self.plan(action()), 2)[0]
+        driver = MagicMock()
+        driver.observe.return_value = observe(evidence(COMMITTED, [ROUTE]))
+        result = _execute_action(
+            reviewed, driver, self.cluster, MagicMock(), lambda: datetime.now(UTC),
+            max_unknown_attempts=2, after_apply=None,
+        )
+        assert result.succeeded and old.active
+        driver.observe.assert_called_once_with(reviewed, old)
+        assert not self.cluster.managed_bindings[old.logical_id + "@2"].active
+        driver.apply.assert_not_called()
+
+    def test_unverified_post_apply_checkpoint_stays_unknown(self):
+        from datetime import UTC, datetime
+        from meridian.reconciler.resource_executor import _execute_action
+        from meridian.reconciler.resources import ResourceApplyReceipt
+
+        reviewed = action()
+        driver = MagicMock()
+        driver.observe.side_effect = [
+            observe(evidence(), route_snapshot=snapshot()),
+            observe(evidence(COMMITTED, [ROUTE], restore=properties(False))),
+        ]
+        driver.apply.return_value = ResourceApplyReceipt(remote_id=REMOTE_ID)
+        result = _execute_action(
+            reviewed, driver, self.cluster, MagicMock(), lambda: datetime.now(UTC),
+            max_unknown_attempts=3, after_apply=None,
+        )
+        assert result.status == "unknown" and self.cluster.action_checkpoints[reviewed.idempotency_key].status == "unknown"
+        driver.apply.assert_called_once()
+
+    def test_default_executor_refuses_retiring_binding_before_fence(self):
+        from meridian.reconciler.resource_executor import execute_resource_plan
+
+        self.bind()
+        save, fence = MagicMock(), MagicMock()
+        with self.assertRaises(ResourceReconcileError):
+            execute_resource_plan(self.plan(), self.cluster, {"peer_mtu": self.lifecycle}, persist=save, fence=fence)
+        save.assert_not_called()
+        assert not fence.mock_calls
+        self.connect.assert_not_called()

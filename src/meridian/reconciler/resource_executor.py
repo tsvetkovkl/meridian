@@ -41,6 +41,7 @@ from meridian.reconciler.resources import (
     ResourceReconcileError,
     UnboundDependencyError,
     UnknownResourceOutcome,
+    UnresolvedResourceMutation,
     UnsupportedResourceRetirementError,
     build_resource_actions,
     observation_converges,
@@ -410,8 +411,8 @@ def _execute_action(
 ) -> ResourceActionResult:
     observe = observe or driver.observe
     checkpoint = _checkpoint(action, cluster)
-    binding = _binding(action, cluster)
     try:
+        binding = _binding(action, cluster)
         observation = observe(action, binding)
     except Exception as exc:
         return _record_failure(action, cluster, persist, clock, f"observation failed before apply: {exc}")
@@ -439,6 +440,18 @@ def _execute_action(
             # idempotent and the next run observes before re-applying.
             _record_cancelled(action, cluster, persist, clock, str(exc))
             raise
+        except UnresolvedResourceMutation as exc:
+            # A different plan must not discard a mutation with no proven outcome.
+            # Unlike UnknownResourceOutcome, no in-run observation/replay is allowed.
+            checkpoint.status = "unknown"
+            checkpoint.last_error = str(exc)
+            if exc.hint:
+                checkpoint.last_error += f" — {exc.hint}"
+            checkpoint.updated_at = _timestamp(clock)
+            persist(cluster)
+            return ResourceActionResult(
+                action=action, status="unknown", changed=True, error=checkpoint.last_error,
+            )
         except UnknownResourceOutcome as exc:
             checkpoint.status = "unknown"
             checkpoint.last_error = str(exc)
@@ -488,6 +501,14 @@ def _execute_action(
                 error=checkpoint.last_error,
             )
         if not observation_converges(action, observation):
+            if action.resource.payload.kind == "peer_mtu":
+                checkpoint.status = "unknown"
+                checkpoint.last_error = "Peer MTU post-apply state not verified: " + observation_shortfall(action, observation)
+                checkpoint.updated_at = _timestamp(clock)
+                persist(cluster)
+                return ResourceActionResult(
+                    action=action, status="unknown", changed=True, error=checkpoint.last_error,
+                )
             return _record_failure(
                 action,
                 cluster,
@@ -549,6 +570,10 @@ def _checkpoint(action: ResourceAction, cluster: ClusterConfig) -> ActionCheckpo
 
 
 def _binding(action: ResourceAction, cluster: ClusterConfig) -> ManagedResourceBinding | None:
+    if action.resource.payload.kind == "peer_mtu":
+        from meridian.reconciler.peer_mtu_identity import peer_mtu_previous_binding
+
+        return peer_mtu_previous_binding(action, cluster)
     return cluster.managed_bindings.get(f"{action.resource.logical_id}@{action.generation}")
 
 
@@ -588,7 +613,7 @@ def _record_success(
         remote_id=remote_id or (binding.remote_id if binding is not None else ""),
         desired_hash=action.expected_hash,
         observed_hash=observation.observed_hash,
-        active=binding.active if binding is not None else False,
+        active=binding.active if binding is not None and binding.generation == action.generation else False,
         adopted=binding.adopted if binding is not None else False,
         server_ref=str(getattr(action.resource.payload, "server_ref", "") or ""),
     )

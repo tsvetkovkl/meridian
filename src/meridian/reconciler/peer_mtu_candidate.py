@@ -22,6 +22,7 @@ from meridian.reconciler.resources import (
     ResourceApplyReceipt,
     ResourceObservation,
     ResourceReconcileError,
+    UnresolvedResourceMutation,
     observation_converges,
     payload_of,
 )
@@ -78,24 +79,24 @@ class PeerMtuApplyCandidate:
         except Exception as exc:
             # Deliberately not UnknownResourceOutcome: the generic executor may retry
             # that exception automatically. A route mutation must be inspected first.
-            raise ResourceReconcileError(
+            raise UnresolvedResourceMutation(
                 "Peer MTU operation interrupted or not verified; inspect before retrying.",
                 hint="A pending stage expires independently; a committed route may remain.",
             ) from exc
         if not confirmed:
-            raise ResourceReconcileError(
+            raise UnresolvedResourceMutation(
                 "Peer MTU stage not confirmed; independent rollback remains armed.",
                 hint="Wait for rollback and inspect the route before reviewing again.",
             )
         try:
             observed = self.observe(action, binding)
         except Exception as exc:
-            raise ResourceReconcileError(
+            raise UnresolvedResourceMutation(
                 "Peer MTU commit evidence unavailable; inspect before retrying.",
                 hint="A committed route may remain.",
             ) from exc
         if not observation_converges(action, observed) or observed.remote_id != remote_id:
-            raise ResourceReconcileError(
+            raise UnresolvedResourceMutation(
                 "Peer MTU commit or boot restore could not be verified; inspect before retrying."
             )
         return ResourceApplyReceipt(remote_id=remote_id)

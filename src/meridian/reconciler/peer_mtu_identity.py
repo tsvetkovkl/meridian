@@ -10,10 +10,10 @@ from meridian.compiler.firewalls import stable_token
 from meridian.compiler.models import PeerMtuPayload
 from meridian.diagnostics.mtu_probe import peer_ipv4
 from meridian.diagnostics.peer_route_status import managed_route_owner
-from meridian.reconciler.resources import ResourceReconcileError
+from meridian.reconciler.resources import ResourceAction, ResourceReconcileError, payload_of
 
 if TYPE_CHECKING:
-    from meridian.cluster import ManagedResourceBinding
+    from meridian.cluster import ClusterConfig, ManagedResourceBinding
 
 
 def peer_mtu_logical_id(payload: PeerMtuPayload) -> str:
@@ -55,3 +55,17 @@ def peer_mtu_binding_payload(fleet_id: str, binding: ManagedResourceBinding) -> 
             "Saved peer MTU binding has invalid or incomplete directional identity."
         ) from exc
     return payload
+
+
+def peer_mtu_previous_binding(action: ResourceAction, cluster: ClusterConfig) -> ManagedResourceBinding | None:
+    """Carry live ownership across generations; never recreate a lost owned journal."""
+    payload = payload_of(action, PeerMtuPayload)
+    matches = [
+        binding for binding in cluster.managed_bindings.values()
+        if binding.logical_id == action.resource.logical_id
+        and (binding.active or binding.generation > cluster.active_generation or binding.generation == action.generation)
+    ]
+    for binding in matches:
+        if peer_mtu_binding_payload(cluster.fleet_id, binding) != payload:
+            raise ResourceReconcileError("Existing peer MTU identity differs; retire it before changing the review.")
+    return max(matches, key=lambda item: item.generation, default=None)

@@ -20,6 +20,10 @@ class ResourceReconcileError(MeridianError):
     """A reviewed resource plan cannot be reconciled safely."""
 
 
+class UnresolvedResourceMutation(ResourceReconcileError):
+    """Remote mutation is ambiguous; persist unknown and never replay in this run."""
+
+
 class UnboundDependencyError(ResourceReconcileError):
     """A reviewed dependency has no remote identity in this generation yet.
 
