@@ -49,3 +49,5 @@
 ## Coupled changes
 - **CLI commands or flags** — update `src/meridian/cli*.py`, `src/meridian/core/command_catalog.py`, `scripts/export_contracts.py`, `website/src/content/docs/{en,ru,fa,zh}/cli-reference.md` (and `deploy.md`/feature guide), and `tests/validate_cli_docs.py`.
 - **Wizard prompts or docs links** — update all 4 `src/meridian/i18n/locales/` catalogs, `src/meridian/core/docs_links.py` (`DocsSlug`), `src/meridian/reconciler/render_contract.py`, and `tests/test_docs_links.py`.
+
+**Local MTU browser** — `panel --mtu` requires an interactive terminal, owns a verified admin tunnel and serves only loopback. No remote web endpoint or SSH keys on the control server. The browser admits one reviewed direction with separate bounded confirmation; refuse unrelated drift and access-profile review.

@@ -704,7 +704,10 @@ Show the web panel's address, and a one-time setup link while it has no owner.
 
 ```
 meridian panel [--setup-link] [--tunnel [--open]]
+meridian panel --mtu [--open]
 ```
+
+`meridian panel --mtu [--open]` starts a separate loopback-only browser console on the operator's computer and opens the verified SSH tunnel automatically. Select a saved source and peer to diagnose the path, inspect ownership and restore, preview one addition or retirement, or resume its pending plan. Enter `APPLY`, then the individual timed `COMMIT` or `RETIRE` when prompted. Keep the terminal open; the local URL is a secret. Unrelated drift and access-profile review require the CLI. This is not an endpoint on the control server and cannot be combined with `--setup-link`.
 
 | Flag | Default | Description |
 |------|---------|-------------|

@@ -146,6 +146,7 @@ def reviewed_runtime(
     user_cut_off: Mapping[str, list[NodeCommandRecord]] | None = None,
     access_review_hash: str | None = None,
     peer_mtu_confirm: Confirm | None = None,
+    peer_mtu_only: bool = False,
 ) -> SetupRuntime:
     """A setup runtime bound to an already-loaded cluster that persists every checkpoint."""
     from meridian.setup.runtime import SetupRuntime
@@ -159,6 +160,7 @@ def reviewed_runtime(
         user_cut_off=user_cut_off,
         access_review_hash=access_review_hash,
         peer_mtu_confirm=peer_mtu_confirm,
+        peer_mtu_only=peer_mtu_only,
     )
 
 
@@ -286,4 +288,5 @@ def format_traffic(bytes_used: int, bytes_limit: int = 0) -> str:
     if bytes_limit > 0:
         return f"{used} / {_human(bytes_limit)}"
     return used
+
 

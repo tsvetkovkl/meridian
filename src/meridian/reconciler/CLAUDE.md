@@ -48,3 +48,5 @@
 - **Delete, never mark inactive** — give a kind an idempotent `retire()` (404 = done) before adding it to `RETIREMENT_ORDER`; the one exception is `forget_server()` for an unreachable removed server, on the operator's word.
 - **Commit forgets superseded bindings** — retain the newest remote identity plus active/current-generation records, or cluster.yml grows on every apply; later generations locate resources by name.
 - **Certificates retire through acme.sh records** — check effective nginx references before touching keys or renewal records; the service holds its domain certificate, or its IP certificate without a domain. Stop and delete agents together with their core, config, keys and state. Stop renamed units and remove old UFW ownership before their replacements bind.
+
+- **MTU-only browser executor** — explicit interactive lifecycle plus `peer_mtu_only` scope; unrelated resources are re-observed without apply and unrelated retirements are refused. No change to ordinary CLI admission.

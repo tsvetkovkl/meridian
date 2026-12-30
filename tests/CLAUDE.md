@@ -47,3 +47,5 @@
 - **Docs slugs or `#anchor`s** — keep `tests/test_docs_links.py` green against `website/src/lib/docs-sidebar.mjs`, all 4 docs locales, `DocsSlug`, and `AI_REFERENCE_PAGES`.
 - **CLI/API/apps drift guards** — keep `tests/validate_cli_docs.py`, `scripts/validate_api_docs.py`, `tests/systemlab/test_v4_acceptance_contract.py`, and `tests/validate_apps_sync.py` in sync with code and docs.
 - **Console UI edits** — update `REVIEWED` SHA-256 pins in `tests/test_showcase_routes.py` (`fleet.js`/`tokens.js`/`people-bulk.js`/`i18n.js`) and `tests/test_console_settings.py`.
+
+**Local MTU console tests** — `test_peer_mtu_browser.py` exercises loopback HTTP request admission, one-time review and challenge tokens, bounded confirmation, cancellation, and HTML escaping; observer tests exercise scope refusal without unrelated mutation.

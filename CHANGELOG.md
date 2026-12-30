@@ -8,6 +8,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- `meridian panel --mtu [--open]` offers a local, loopback-only browser console for reviewed peer MTU diagnosis, status, addition, retirement and pending-plan resume. It keeps SSH credentials on the operator's machine and requires individual expiring confirmations. An MTU-only executor refuses unrelated mutation.
+
 - Development-only `scripts/peer_mtu_manage.py` adds a bounded interactive route commit, verified boot restore activation and explicit retirement. Failed or declined stages retain their independent rollback; ambiguous results require observation. The installed worker bundle and fleet apply restrictions are unchanged.
 
 - Development-only `scripts/peer_mtu_install.py` previews or explicitly installs the reviewed standalone worker and inactive restore template. Verifies installed contents and the unit, refuses existing journals, foreign files and restore instances, and never changes routes, enables or starts services, or reloads systemd.

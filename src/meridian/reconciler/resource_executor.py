@@ -88,6 +88,7 @@ def execute_resource_plan(
     operation: OperationContext | None = None,
     fence: ApplyFence | None = None,
     peer_mtu: PeerMtuLifecycleCandidate | None = None,
+    peer_mtu_only: bool = False,
 ) -> ResourceExecutionResult:
     """Apply a reviewed plan with durable checkpoints and mandatory observation.
 
@@ -110,6 +111,12 @@ def execute_resource_plan(
     if max_unknown_attempts < 1:
         raise ValueError("max_unknown_attempts must be at least 1")
     validate_resource_plan_transition(plan, cluster, allow_peer_mtu=peer_mtu is not None)
+    if peer_mtu_only:
+        if peer_mtu is None or any(b.resource_kind != "peer_mtu" for b in retired_bindings(plan, cluster)):
+            raise ResourceReconcileError("MTU-only apply refuses unrelated removals or missing admission.")
+        peer_ids = {r.logical_id for r in plan.resources if r.payload.kind == "peer_mtu"}
+        if any(peer_ids.intersection(r.dependencies) for r in plan.resources if r.payload.kind != "peer_mtu"):
+            raise ResourceReconcileError("MTU-only apply cannot reorder dependent non-MTU resources.")
     if peer_mtu is not None:
         if fence is None:
             raise ResourceReconcileError("Peer MTU requires the control service apply fence.")
@@ -139,6 +146,7 @@ def execute_resource_plan(
             operation=operation,
             fence=fence,
             stall=stall,
+            peer_mtu_only=peer_mtu_only,
         )
     finally:
         if fence is not None:
@@ -160,9 +168,13 @@ def _execute_fenced(
     operation: OperationContext | None,
     fence: ApplyFence | None,
     stall: StallRetry,
+    peer_mtu_only: bool = False,
 ) -> ResourceExecutionResult:
     generation = _begin_apply(plan, cluster, save)
     actions = build_resource_actions(plan, generation)
+    if peer_mtu_only:
+        # Verify every unrelated resource before any route mutation.
+        actions = sorted(actions, key=lambda item: item.resource.payload.kind == "peer_mtu")
     results: list[ResourceActionResult] = []
     succeeded: set[str] = set()
     failed_peer: str | None = None
@@ -200,6 +212,7 @@ def _execute_fenced(
                         max_unknown_attempts=max_unknown_attempts,
                         after_apply=after_apply,
                         cancellation=cancellation,
+                        observe_only=peer_mtu_only and action.resource.payload.kind != "peer_mtu",
                         observe=(driver.observe if action.resource.payload.kind == "peer_mtu"
                                  else _retrying_observe(driver, stall, report.stall_notice(action))),
                     )
@@ -214,7 +227,7 @@ def _execute_fenced(
         results.append(result)
         if result.succeeded:
             succeeded.add(action.resource.logical_id)
-        elif action.resource.payload.kind == "peer_mtu":
+        elif peer_mtu_only or action.resource.payload.kind == "peer_mtu":
             failed_peer = action.resource.logical_id
 
     execution = ResourceExecutionResult(
@@ -433,6 +446,7 @@ def _execute_action(
     after_apply: AfterApply | None,
     cancellation: CancellationToken | None = None,
     observe: Observe | None = None,
+    observe_only: bool = False,
 ) -> ResourceActionResult:
     observe = observe or driver.observe
     checkpoint = _checkpoint(action, cluster)
@@ -444,6 +458,11 @@ def _execute_action(
     if observation_converges(action, observation):
         _record_success(action, observation, binding, cluster, persist, clock)
         return ResourceActionResult(action=action, status="converged")
+
+    if observe_only:
+        return _record_failure(
+            action, cluster, persist, clock, "MTU-only apply refuses to repair an unrelated resource.",
+        )
 
     # The retry budget is per run: checkpoint.attempts is a lifetime counter, and
     # an earlier failed run (e.g. ACME before DNS propagated) must not block the
@@ -763,3 +782,4 @@ def _drop_superseded_bindings(cluster: ClusterConfig, generation: int) -> None:
 
 def _timestamp(clock: Clock) -> str:
     return clock().astimezone(UTC).isoformat().replace("+00:00", "Z")
+

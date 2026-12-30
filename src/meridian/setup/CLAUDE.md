@@ -38,3 +38,5 @@
 - **Readiness separates confirmed drift from unavailable evidence**, and control-service readiness requires a current certificate naming the service (its domain, else the IP): an exit's IP certificate once replaced a panel domain's while readiness only read the attestation.
 - **Apply refuses Meridian 2.x/3.x leftovers and non-apt systems before persisting intent** (`legacy_guard.py`) — V4 never replaces or tears down 3.x (`teardown_host.py` refuses `/opt/3x-ui`); advise a fresh VPS, or for a dedicated old server an OS reinstall or `uvx --from 'meridian-vpn<4' meridian teardown`.
 - Private-only control ingress requires a live opted-in admin proxy to the existing service before bootstrap; never enable it as a first-install action. Old fleet documents preserve this setting unless explicitly changed.
+
+**Local MTU browser** uses the existing explicit lifecycle and service fence, passing `peer_mtu_only` so unrelated resource changes are refused even if drift appeared after preview.

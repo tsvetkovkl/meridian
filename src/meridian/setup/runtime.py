@@ -134,6 +134,7 @@ class SetupRuntime:
         user_cut_off: Mapping[str, list[NodeCommandRecord]] | None = None,
         access_review_hash: str | None = None,
         peer_mtu_confirm: Confirm | None = None,
+        peer_mtu_only: bool = False,
     ) -> None:
         self._registry = registry
         self._cluster_loader = cluster_loader
@@ -148,6 +149,7 @@ class SetupRuntime:
         self._user_cut_off = user_cut_off if user_cut_off is not None else {}
         self._access_review_hash = access_review_hash
         self._peer_mtu_confirm = peer_mtu_confirm
+        self._peer_mtu_only = peer_mtu_only
         self._control_bootstrap = control_bootstrap or partial(
             bootstrap_reviewed_control_service,
             cancellation=cancellation,
@@ -299,6 +301,10 @@ class SetupRuntime:
         )
         allow_peer_mtu = needs_peer_mtu and self._peer_mtu_confirm is not None
         validate_resource_plan_transition(review.plan, shadow, allow_peer_mtu=allow_peer_mtu)
+        if self._peer_mtu_only and (not allow_peer_mtu or any(
+            b.resource_kind != "peer_mtu" for b in review.retiring
+        )):
+            raise ResourceReconcileError("MTU-only apply refuses unrelated retirement or missing admission.")
         profile_history = check_profile_access(cluster, review.intent, access_review_hash=self._access_review_hash)
         targets = sorted(review.plan.deployment_contract.server_targets)
         entries = {
@@ -358,6 +364,7 @@ class SetupRuntime:
             operation=self._operation,
             fence=fence,
             peer_mtu=peer_mtu,
+            peer_mtu_only=self._peer_mtu_only,
         )
         if result.all_succeeded:
             if cluster.people_adoption is not None:
@@ -513,3 +520,4 @@ def _inspection_bootstrap_error() -> None:
 
 def _deployment_target(entry: ServerEntry) -> DeploymentTarget:
     return DeploymentTarget(host=entry.host, user=entry.user, port=entry.port)
+

@@ -6,6 +6,9 @@ Prints the control service's web panel URL and, until the panel has an owner
 
 from __future__ import annotations
 
+import os
+import sys
+
 from rich.markup import escape
 
 from meridian.admin_tunnel import open_panel_tunnel
@@ -16,9 +19,13 @@ from meridian.core.errors import LocalStateError, RemnawaveFleetError
 from meridian.panel_browser import open_admin_browser
 
 
-def run(*, setup_link: bool = False, tunnel: bool = False, open_browser: bool = False) -> None:
+def run(*, setup_link: bool = False, tunnel: bool = False, open_browser: bool = False, mtu_console: bool = False) -> None:
     """Print the web panel's URL; a setup link only on request or first use."""
-    if open_browser and not tunnel:
+    if mtu_console and setup_link:
+        fail("--mtu cannot be combined with --setup-link.", hint_type="user")
+    if mtu_console and not (sys.stdin.isatty() and sys.stdout.isatty()):
+        fail("--mtu requires an interactive terminal.", hint_type="user")
+    if open_browser and not (tunnel or mtu_console):
         fail("--open requires --tunnel.", hint_type="user")
     try:
         cluster = ClusterConfig.load()
@@ -30,6 +37,20 @@ def run(*, setup_link: bool = False, tunnel: bool = False, open_browser: bool = 
     if not cluster.runs_control_service:
         fail(RemnawaveFleetError())
     try:
+        if mtu_console:
+            from meridian.peer_mtu_browser import serve_mtu_browser
+
+            with open_panel_tunnel(cluster.panel) as (proxy, _process):
+                previous = os.environ.get("MERIDIAN_ADMIN_PROXY")
+                os.environ["MERIDIAN_ADMIN_PROXY"] = proxy
+                try:
+                    serve_mtu_browser(cluster.fleet_id or "", open_browser=open_browser)
+                finally:
+                    if previous is None:
+                        os.environ.pop("MERIDIAN_ADMIN_PROXY", None)
+                    else:
+                        os.environ["MERIDIAN_ADMIN_PROXY"] = previous
+            return
         if tunnel:
             with open_panel_tunnel(cluster.panel) as (proxy, process):
                 print_panel_access(cluster, setup_link=setup_link, proxy=proxy)
@@ -54,7 +75,7 @@ def run(*, setup_link: bool = False, tunnel: bool = False, open_browser: bool = 
     except ControlServiceError as exc:
         fail(exc)
     except (OSError, ValueError):
-        fail("Could not open panel tunnel. Check the saved SSH host, key and private ingress.", hint_type="user")
+        fail("Could not open panel tunnel or local console. Check the saved SSH host, key and private ingress.", hint_type="user")
 
 
 def print_panel_access(cluster: ClusterConfig, *, setup_link: bool, proxy: str | None = None) -> None:
@@ -98,3 +119,4 @@ def print_panel_access(cluster: ClusterConfig, *, setup_link: bool, proxy: str |
         "  [bold]Server topology changes here[/bold], with meridian: the control server never holds SSH keys."
     )
     err_console.print()
+

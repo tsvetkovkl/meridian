@@ -892,3 +892,28 @@ class TestPeerMtuLifecycle(unittest.TestCase):
         fence.release.assert_called_once()
         save.assert_not_called()
         self.confirm.assert_not_called()
+
+
+
+    def test_browser_mtu_only_rechecks_unrelated_resource_without_repair(self):
+        from meridian.compiler.models import ServerBaselinePayload
+        from meridian.reconciler.resource_executor import execute_resource_plan
+        from meridian.reconciler.resources import ResourceObservation
+
+        payload = ServerBaselinePayload(server_ref="srv-exit")
+        baseline = make_resource("baseline:srv-exit", payload)
+        reviewed = self.plan(action(), MagicMock(resource=baseline))
+        self.replies(evidence(), snapshot())
+        fence, driver, save = MagicMock(), MagicMock(), MagicMock()
+        fence.acquire.return_value = self.cluster.fleet_id
+        driver.observe.return_value = ResourceObservation(exists=False)
+        result = execute_resource_plan(
+            reviewed, self.cluster, {"server_baseline": driver},
+            fence=fence, persist=save, peer_mtu=self.lifecycle, peer_mtu_only=True,
+        )
+        assert not result.all_succeeded
+        assert result.results[0].action.resource.logical_id == baseline.logical_id
+        assert "MTU-only apply" in result.results[0].error
+        driver.apply.assert_not_called()
+        self.confirm.assert_not_called()
+        fence.commit.assert_not_called()

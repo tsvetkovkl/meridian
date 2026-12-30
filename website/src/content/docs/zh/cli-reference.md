@@ -704,7 +704,10 @@ meridian token revoke TOKEN_ID [--yes] [--json]
 
 ```
 meridian panel [--setup-link] [--tunnel [--open]]
+meridian panel --mtu [--open]
 ```
+
+`meridian panel --mtu [--open]` 在管理员电脑上启动仅监听回环地址的本地 MTU 浏览器控制台，并自动打开经过验证的 SSH 隧道。选择已保存的源服务器和对端，诊断路径、检查所有权和恢复状态、预览添加或删除单条路由，或恢复待完成的计划。先输入 `APPLY`，再按提示在时限内输入 `COMMIT` 或 `RETIRE`。保持终端打开，并将本地网址视为秘密。其他资源漂移或访问配置审阅需要使用 CLI。此控制台不是控制服务器上的端点，不能与 `--setup-link` 同用。
 
 | 标志 | 默认值 | 说明 |
 |------|---------|-------------|
