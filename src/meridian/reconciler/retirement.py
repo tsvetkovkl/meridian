@@ -20,6 +20,7 @@ from meridian.compiler.models import DeploymentTarget, ResourcePlan, canonical_h
 # runtimes before the listeners, firewall openings, and baseline beneath them.
 # A Remnawave fleet's panel-side kinds are not here: `meridian migrate` forgets them.
 RETIREMENT_ORDER: tuple[str, ...] = (
+    "peer_mtu",
     "control_user",
     "client_endpoint",
     "node_workload",
@@ -116,8 +117,12 @@ def _moved(binding: ManagedResourceBinding, server_ref: str) -> bool:
     )
 
 
-def unretirable(bindings: list[ManagedResourceBinding]) -> list[str]:
-    return sorted(binding.logical_id for binding in bindings if binding.resource_kind not in RETIREMENT_ORDER)
+def unretirable(bindings: list[ManagedResourceBinding], *, allow_peer_mtu: bool = False) -> list[str]:
+    return sorted(
+        binding.logical_id for binding in bindings
+        if binding.resource_kind not in RETIREMENT_ORDER
+        or (binding.resource_kind == "peer_mtu" and not allow_peer_mtu)
+    )
 
 
 def retiring_server_refs(bindings: Iterable[ManagedResourceBinding]) -> set[str]:
@@ -166,6 +171,8 @@ def retire(
     drivers: Mapping[Any, object],
     cluster: ClusterConfig,
     persist: Callable[[ClusterConfig], None],
+    *,
+    before_one: Callable[[], None] | None = None,
 ) -> tuple[list[str], list[str]]:
     """Retire bindings rank by rank; return (retired logical ids, errors).
 
@@ -184,6 +191,11 @@ def retire(
             errors.extend(f"retire {binding.logical_id}: skipped until earlier removals succeed" for binding in members)
             continue
         for binding in members:
+            if binding.resource_kind == "peer_mtu" and errors:
+                errors.append(f"retire {binding.logical_id}: skipped after an unsuccessful peer route retirement")
+                continue
+            if before_one is not None:
+                before_one()
             try:
                 _retire_one(binding, drivers.get(binding.resource_kind))
             except Exception as exc:  # noqa: BLE001 - every failure in a rank is reported

@@ -27,6 +27,7 @@ from meridian.core.models import EventLevel, ResourceRef
 from meridian.core.output import OperationContext
 from meridian.core.reporters import Reporter, emit_event
 from meridian.reconciler.fence import ApplyFence, local_fence_view
+from meridian.reconciler.peer_mtu_lifecycle import PeerMtuLifecycleCandidate
 from meridian.reconciler.resources import (
     PendingPlanConflictError,
     ResourceAction,
@@ -86,6 +87,7 @@ def execute_resource_plan(
     reporter: Reporter | None = None,
     operation: OperationContext | None = None,
     fence: ApplyFence | None = None,
+    peer_mtu: PeerMtuLifecycleCandidate | None = None,
 ) -> ResourceExecutionResult:
     """Apply a reviewed plan with durable checkpoints and mandatory observation.
 
@@ -107,13 +109,22 @@ def execute_resource_plan(
     """
     if max_unknown_attempts < 1:
         raise ValueError("max_unknown_attempts must be at least 1")
-    validate_resource_plan_transition(plan, cluster)
+    validate_resource_plan_transition(plan, cluster, allow_peer_mtu=peer_mtu is not None)
+    if peer_mtu is not None:
+        if fence is None:
+            raise ResourceReconcileError("Peer MTU requires the control service apply fence.")
+        peer_mtu.preflight(plan, cluster)
+        drivers = {**drivers, "peer_mtu": peer_mtu}
     save = persist or (lambda state: state.save())
     now = clock or (lambda: datetime.now(UTC))
     stall = StallRetry(stop=cancellation.is_cancelled if cancellation is not None else None)
     if fence is not None:
-        cluster.fleet_id = fence.acquire(local_fence_view(cluster))
+        acquired_id = fence.acquire(local_fence_view(cluster))
     try:
+        if fence is not None:
+            if peer_mtu is not None and acquired_id != peer_mtu.fleet_id:
+                raise ResourceReconcileError("Peer MTU fleet identity changed while acquiring the fence.")
+            cluster.fleet_id = acquired_id
         return _execute_fenced(
             plan,
             cluster,
@@ -154,6 +165,7 @@ def _execute_fenced(
     actions = build_resource_actions(plan, generation)
     results: list[ResourceActionResult] = []
     succeeded: set[str] = set()
+    failed_peer: str | None = None
 
     report = _ActionReporter(reporter, operation, total=len(actions))
     for index, action in enumerate(actions, start=1):
@@ -162,6 +174,8 @@ def _execute_fenced(
         if cancellation is not None and cancellation.is_cancelled():
             raise _apply_cancelled(results, len(actions), f"Stopped before {action.resource.logical_id}.")
         blocked = [dependency for dependency in action.resource.dependencies if dependency not in succeeded]
+        if failed_peer is not None and failed_peer not in blocked:
+            blocked.append(failed_peer)
         if blocked:
             result = _record_blocked(action, blocked, cluster, save, now)
         else:
@@ -186,7 +200,8 @@ def _execute_fenced(
                         max_unknown_attempts=max_unknown_attempts,
                         after_apply=after_apply,
                         cancellation=cancellation,
-                        observe=_retrying_observe(driver, stall, report.stall_notice(action)),
+                        observe=(driver.observe if action.resource.payload.kind == "peer_mtu"
+                                 else _retrying_observe(driver, stall, report.stall_notice(action))),
                     )
                 except OperationCancelledError as exc:
                     raise _apply_cancelled(
@@ -199,6 +214,8 @@ def _execute_fenced(
         results.append(result)
         if result.succeeded:
             succeeded.add(action.resource.logical_id)
+        elif action.resource.payload.kind == "peer_mtu":
+            failed_peer = action.resource.logical_id
 
     execution = ResourceExecutionResult(
         plan_hash=plan.plan_hash,
@@ -212,7 +229,10 @@ def _execute_fenced(
         # removal never strands traffic that the new plan has not yet carried.
         if before_retirement is not None:
             before_retirement()
-        retired, errors = retire(retired_bindings(plan, cluster), drivers, cluster, save)
+        retired, errors = retire(
+            retired_bindings(plan, cluster), drivers, cluster, save,
+            before_one=fence.renew if fence is not None else None,
+        )
         execution = execution.model_copy(update={"retired": retired, "retirement_errors": errors})
     if execution.all_succeeded:
         _commit_generation(plan, generation, cluster, save)
@@ -305,15 +325,20 @@ def refuse_unresolved_pending_plan(plan: ResourcePlan, cluster: ClusterConfig) -
 def validate_resource_plan_transition(
     plan: ResourcePlan,
     cluster: ClusterConfig,
+    *,
+    allow_peer_mtu: bool = False,
 ) -> None:
     """Reject transitions that cannot run safely, before any state is written.
 
     Callers persist the new intent right after this check, so every refusal
     must happen here rather than once execution starts.
     """
-    reject_preview_only_resources(plan)
+    reject_preview_only_resources(plan, allow_peer_mtu=allow_peer_mtu)
     refuse_unresolved_pending_plan(plan, cluster)
-    blocked = unretirable(retired_bindings(plan, cluster))
+    retiring = retired_bindings(plan, cluster)
+    if not allow_peer_mtu and any(binding.resource_kind == "peer_mtu" for binding in retiring):
+        raise ResourceReconcileError("Peer MTU retirement requires interactive reviewed apply.")
+    blocked = unretirable(retiring, allow_peer_mtu=allow_peer_mtu)
     if blocked:
         raise UnsupportedResourceRetirementError(blocked)
 

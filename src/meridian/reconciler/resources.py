@@ -219,12 +219,13 @@ class ResourceDriver(Protocol):
 ResourceDrivers = dict[ResourceKind, ResourceDriver]
 
 
-def reject_preview_only_resources(plan: ResourcePlan) -> None:
-    if any(resource.payload.kind in PREVIEW_ONLY_KINDS for resource in plan.resources):
+def reject_preview_only_resources(plan: ResourcePlan, *, allow_peer_mtu: bool = False) -> None:
+    prohibited = PREVIEW_ONLY_KINDS - ({"peer_mtu"} if allow_peer_mtu else set())
+    if any(resource.payload.kind in prohibited for resource in plan.resources):
         raise ResourceReconcileError(
             "Peer MTU is preview-only; applying this plan is disabled.",
             category="user",
-            hint="Use fleet import --dry-run until managed route apply and retirement are supported.",
+            hint="Use fleet import --dry-run, or explicitly reviewed interactive fleet import/apply.",
         )
 
 

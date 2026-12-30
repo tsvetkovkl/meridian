@@ -827,3 +827,68 @@ class TestPeerMtuLifecycle(unittest.TestCase):
         save.assert_not_called()
         assert not fence.mock_calls
         self.connect.assert_not_called()
+
+    def test_interactive_executor_commits_and_retires_with_fence(self):
+        from meridian.reconciler.resource_executor import execute_resource_plan
+        from meridian.reconciler.resources import ResourceApplyReceipt
+
+        fence, save = MagicMock(), MagicMock()
+        fence.acquire.return_value = self.cluster.fleet_id
+        # Fresh preflight + action observation, then a separately verified commit.
+        self.replies(evidence(), snapshot(), evidence(), snapshot(), evidence(COMMITTED, [ROUTE]))
+        with patch.object(self.lifecycle.apply_candidate, "apply", return_value=ResourceApplyReceipt(
+            remote_id=REMOTE_ID
+        )) as apply:
+            result = execute_resource_plan(
+                self.plan(action()), self.cluster, {}, persist=save, fence=fence, peer_mtu=self.lifecycle,
+            )
+        assert result.all_succeeded and self.cluster.active_generation == 2
+        apply.assert_called_once()
+        assert any(binding.active and binding.remote_id == REMOTE_ID
+                   for binding in self.cluster.managed_bindings.values())
+        fence.commit.assert_called_once()
+        fence.release.assert_called_once()
+
+        # Retirement has its own fresh evidence and confirmation; simulate only
+        # the detached worker transport, never a real route.
+        fence.reset_mock()
+        self.replies(evidence(COMMITTED, [ROUTE]), evidence(COMMITTED, [ROUTE]), "", evidence())
+        result = execute_resource_plan(
+            self.plan(), self.cluster, {}, persist=save, fence=fence, peer_mtu=self.lifecycle,
+        )
+        assert result.all_succeeded and self.cluster.active_generation == 3
+        assert result.retired == [action().resource.logical_id]
+        self.confirm.assert_called_once_with("RETIRE", 90)
+        assert not any(binding.active for binding in self.cluster.managed_bindings.values())
+        fence.commit.assert_called_once()
+
+    def test_interactive_preflight_failure_never_acquires_or_saves(self):
+        from meridian.reconciler.resource_executor import execute_resource_plan
+
+        fence, save = MagicMock(), MagicMock()
+        self.replies(evidence(COMMITTED, [ROUTE], restore=properties(False)))
+        with self.assertRaisesRegex(ResourceReconcileError, "preflight refused"):
+            execute_resource_plan(
+                self.plan(action()), self.cluster, {}, persist=save, fence=fence, peer_mtu=self.lifecycle,
+            )
+        save.assert_not_called()
+        assert not fence.mock_calls
+        self.confirm.assert_not_called()
+
+    def test_interactive_requires_fence_and_matching_identity(self):
+        from meridian.reconciler.resource_executor import execute_resource_plan
+
+        fence, save = MagicMock(), MagicMock()
+        with self.assertRaisesRegex(ResourceReconcileError, "requires the control"):
+            execute_resource_plan(self.plan(action()), self.cluster, {}, persist=save, peer_mtu=self.lifecycle)
+        self.connect.assert_not_called()
+        save.assert_not_called()
+        fence.acquire.return_value = "foreign"
+        self.replies(evidence(), snapshot())
+        with self.assertRaisesRegex(ResourceReconcileError, "identity changed"):
+            execute_resource_plan(
+                self.plan(action()), self.cluster, {}, persist=save, fence=fence, peer_mtu=self.lifecycle,
+            )
+        fence.release.assert_called_once()
+        save.assert_not_called()
+        self.confirm.assert_not_called()

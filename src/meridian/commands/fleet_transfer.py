@@ -27,6 +27,7 @@ from meridian.commands.profile_review import (
     profile_review_paths,
     require_profile_backend,
 )
+from meridian.commands.peer_mtu_confirmation import confirmation_for
 from meridian.console import confirm, err_console, error_context, fail, has_tty, info, is_json_mode, ok, warn
 from meridian.core.apply import CompiledApplyPreview, build_compiled_apply_result
 from meridian.core.errors import MeridianError
@@ -130,10 +131,10 @@ def _import(source: str, *, dry_run: bool, yes: bool, forget_unreachable: bool, 
         )
         updated = intent_from_document(topology, current, registry)
         require_profile_backend(updated)
-        if updated.peer_mtu and not dry_run:
-            raise CoreInputError(
-                "Peer MTU is preview-only; applying this plan is disabled.",
-                hint="Run fleet import --dry-run; no route changes are supported yet.",
+        peer_mtu_confirm = None
+        if not dry_run:
+            peer_mtu_confirm = confirmation_for(
+                cluster, updated, yes=yes, machine_output=is_json_mode(), forget_unreachable=forget_unreachable,
             )
         labels = server_labels(registry, [*intent_server_refs(current), *intent_server_refs(updated)])
     except CoreInputError as exc:
@@ -205,8 +206,8 @@ def _import(source: str, *, dry_run: bool, yes: bool, forget_unreachable: bool, 
             text="Dry run",
         )
         if not is_json_mode():
-            if updated.peer_mtu:
-                info("Peer MTU is preview-only. No settings changed; real apply is disabled.")
+            if updated.peer_mtu or current.peer_mtu:
+                info("Peer MTU is preview-only in dry run. No settings changed; real apply requires interactive confirmation.")
             else:
                 info(t("fleet_import.dry_run", file=source))
         return
@@ -221,6 +222,7 @@ def _import(source: str, *, dry_run: bool, yes: bool, forget_unreachable: bool, 
         hint=t("fleet_import.failed_hint"),
         expected_plan_hash=review.review_hash,
         access_review_hash=access_review.access_hash if access_review is not None else None,
+        **({"peer_mtu_confirm": peer_mtu_confirm} if peer_mtu_confirm is not None else {}),
     )
     summary = t("fleet_import.applied", file=source, count=len(changes))
     applied = build_compiled_apply_result(result, exit_code=0, summary="Topology converged.")

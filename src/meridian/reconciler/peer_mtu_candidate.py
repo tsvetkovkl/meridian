@@ -1,7 +1,7 @@
-"""Unregistered peer-MTU apply candidate, requiring explicit bounded confirmation.
+"""Peer-MTU apply adapter requiring explicit bounded confirmation.
 
-Fleet import and topology apply still refuse peer_mtu. Only the existing detached
-worker may change a route; first-install only publishes inactive artifacts. Retirement is not wired.
+Only the existing detached worker may change a route; first-install only
+publishes inactive artifacts. The interactive lifecycle separately handles removal.
 """
 
 from __future__ import annotations

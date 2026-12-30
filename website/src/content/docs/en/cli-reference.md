@@ -593,6 +593,8 @@ meridian check SOURCE --mtu-to PEER [--mtu-preview MTU | --mtu-status] [--user U
 
 **`--mtu-status`** — with `--mtu-to`, reads the exact IPv4 route, ownership journal and worker artifact hashes through privileged SSH. Reports unmanaged, committed, pending, conflict, drift, retiring, failed or restore-pending evidence. Does not probe, check service enablement, install the worker or change settings. Cannot be combined with `--mtu-preview`.
 
+For a persistent peer route, add the reviewed direction, MTU and fingerprint to the fleet document's `peer_mtu`, review with `fleet import --dry-run`, then use `fleet import` (or `apply` for an already saved intent) in an interactive Linux/WSL terminal without `--yes`, JSON or `--forget-unreachable`. Confirm each staged route with `COMMIT` during the indicated window; otherwise the detached timer rolls it back. Removing a saved route requires `RETIRE`; changing a route requires retiring it first and obtaining a fresh preview. This does not establish a speed improvement.
+
 `--domain` and `--sni` apply to servers not deployed yet: they check that the domain resolves to the server and that a specific camouflage target is reachable. `--user` and `--ssh-port` override the saved SSH user and port. `--ai` copies an AI-ready diagnostic prompt to the clipboard. `--json` emits one `meridian.output/v1` envelope with a report per server and scope.
 
 Missing evidence is never treated as success. Exit `0` means every check passed, `4` means problems were found, `3` means required evidence was unavailable, and `2` means invalid input. Each failure prints its fix. Use `meridian test` to push real traffic through the whole route.

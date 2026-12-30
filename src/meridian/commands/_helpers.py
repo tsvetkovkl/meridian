@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from meridian.control.command_models import NodeCommandRecord
     from meridian.core.reporters import Reporter
     from meridian.reconciler.resources import ResourceExecutionResult
+    from meridian.reconciler.peer_route_control import Confirm
     from meridian.servers import ServerRegistry
     from meridian.setup.runtime import SetupRuntime
 
@@ -144,6 +145,7 @@ def reviewed_runtime(
     fence_holder: str | None = None,
     user_cut_off: Mapping[str, list[NodeCommandRecord]] | None = None,
     access_review_hash: str | None = None,
+    peer_mtu_confirm: Confirm | None = None,
 ) -> SetupRuntime:
     """A setup runtime bound to an already-loaded cluster that persists every checkpoint."""
     from meridian.setup.runtime import SetupRuntime
@@ -156,6 +158,7 @@ def reviewed_runtime(
         fence_holder=fence_holder,
         user_cut_off=user_cut_off,
         access_review_hash=access_review_hash,
+        peer_mtu_confirm=peer_mtu_confirm,
     )
 
 
@@ -172,6 +175,7 @@ def apply_reviewed_intent(
     fence_holder: str | None = None,
     user_cut_off: Mapping[str, list[NodeCommandRecord]] | None = None,
     access_review_hash: str | None = None,
+    peer_mtu_confirm: Confirm | None = None,
 ) -> ResourceExecutionResult:
     """Apply an edited intent with progress, failing with ``failure`` unless every resource converged.
 
@@ -187,6 +191,7 @@ def apply_reviewed_intent(
                 fence_holder=fence_holder,
                 user_cut_off=user_cut_off,
                 access_review_hash=access_review_hash,
+                peer_mtu_confirm=peer_mtu_confirm,
             )
             if before_retirement is None:
                 result = runtime.apply_intent(intent, expected_plan_hash=expected_plan_hash)
@@ -281,3 +286,4 @@ def format_traffic(bytes_used: int, bytes_limit: int = 0) -> str:
     if bytes_limit > 0:
         return f"{used} / {_human(bytes_limit)}"
     return used
+

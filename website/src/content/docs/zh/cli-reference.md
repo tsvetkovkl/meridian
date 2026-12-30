@@ -593,6 +593,8 @@ meridian check SOURCE --mtu-to PEER [--mtu-preview MTU | --mtu-status] [--user U
 
 **`--mtu-status`** — 与 `--mtu-to` 一起使用，通过具有 root 权限的 SSH 读取精确 IPv4 路由、所有权日志及 worker 文件哈希。区分未管理、已提交、等待中、冲突、漂移、删除中、失败及等待恢复状态。不发送探测、不检查服务是否启用、不安装 worker 或修改配置。不可与 `--mtu-preview` 同用.
 
+要持久化对等路由，在集群文档的 `peer_mtu` 中填写已审阅的方向、MTU 和指纹，先执行 `fleet import --dry-run`，再在 Linux/WSL 交互式终端执行 `fleet import`（已保存配置可执行 `apply`），不使用 `--yes`、JSON 或 `--forget-unreachable`。每条临时路由须在提示时限内输入 `COMMIT`，否则独立计时器将回滚。删除已保存路由需输入 `RETIRE`；修改参数前先删除旧路由并重新预览。这并不证明速度提升。
+
 `--domain` 和 `--sni` 适用于尚未部署的服务器：检查域名解析到服务器以及特定伪装目标可达。`--user` 和 `--ssh-port` 覆盖保存的 SSH 用户和端口。`--ai` 复制 AI 就绪诊断提示到剪贴板。`--json` 发出单个 `meridian.output/v1` 信封，每个服务器和范围都有一份报告。
 
 缺失证据永不视为成功。退出 `0` 表示每个检查都通过，`4` 表示发现问题，`3` 表示需要的证据不可用，`2` 表示无效输入。每个失败都打印其修复。使用 `meridian test` 通过整条路由推动真实流量。

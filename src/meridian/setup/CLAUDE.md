@@ -1,6 +1,6 @@
 # setup — resumable setup application service
 ## Design decisions
-**Peer MTU previews survive draft round trips** — do not discard them when rebuilding roles. Role/server edits require reviewed fleet import; actual application is blocked until managed ownership and retirement exist. Runtime inspection passes a separate peer MTU observer only for plans containing that resource; it is never added to the apply driver registry.
+**Peer MTU previews survive draft round trips** — do not discard them when rebuilding roles. Role/server edits require reviewed fleet import; runtime inspection passes a separate read-only observer. Only the explicitly admitted interactive CLI supplies a bounded confirmation callback; preflight checks all desired and retiring routes before saving the intent, then the executor rechecks and requires a matching service fence. Other callers remain preview-only.
 **People seeds stay in the draft** — `SetupAccessSelection.people` carries service `UserCreate` requests, with usernames left unassigned for other scripts; apply creates missing seeds through the service after committing topology, before verification.
 **Secret-free draft** — `setup.json` stores only validated server refs, topology choices, stage progress, and reviewed/applied hashes, replaced atomically (0600) at every stage boundary; passwords, keys, and tokens use one-time runtime channels.
 **Server shelf IDs** — names and IPs resolve to immutable `srv-*` profile IDs before entering the draft.

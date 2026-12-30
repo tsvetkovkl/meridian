@@ -8,6 +8,7 @@ from rich.markup import escape
 from meridian.cluster import ClusterConfig
 from meridian.commands._helpers import forget_unreachable_servers, require_intent, reviewed_runtime
 from meridian.commands.apply_progress import apply_progress
+from meridian.commands.peer_mtu_confirmation import confirmation_for
 from meridian.commands.profile_plan import inspect_profile_plan
 from meridian.commands.profile_review import profile_review_paths, require_profile_backend
 from meridian.compiler.models import PeerMtuPayload, ServiceSettingsPayload
@@ -39,12 +40,15 @@ def run_v4_apply(
     from meridian.core.setup import SetupDraft
     from meridian.servers import ServerRegistry
 
+    intent = require_intent(cluster)
+    require_profile_backend(intent)
+    peer_mtu_confirm = confirmation_for(
+        cluster, intent, yes=yes, machine_output=json_output, forget_unreachable=forget_unreachable,
+    )
     finish_people_adoption(cluster)
     adoption = people_adoption_notice(cluster)
     if adoption is not None and not json_output:
         warn(adoption.message)
-    intent = require_intent(cluster)
-    require_profile_backend(intent)
     registry = ServerRegistry(SERVER_PROFILES_FILE)
     forget_unreachable_servers(cluster, registry, intent, forget=forget_unreachable, yes=yes)
     review = reviewed_runtime(registry, cluster).review(SetupDraft.from_intent(intent), cluster=cluster)
@@ -106,6 +110,7 @@ def run_v4_apply(
             cluster,
             reporter,
             access_review_hash=access_review.access_hash if access_review is not None else None,
+            **({"peer_mtu_confirm": peer_mtu_confirm} if peer_mtu_confirm is not None else {}),
         ).apply_intent(intent, expected_plan_hash=review.review_hash)
     status: OutputStatus = "failed" if not result.all_succeeded else "changed" if result.changed else "no_changes"
     exit_code = 0 if result.all_succeeded else 3
@@ -203,8 +208,10 @@ def run_v4_plan(
             observation_errors.append(CompiledPlanDriftResult(logical_id=settings_id, error=str(exc)))
     drifted = [item for item in inspection.inspections if not item.error and not item.converged]
     warnings = [inspection.fence_warning] if inspection.fence_warning else []
-    if any(isinstance(resource.payload, PeerMtuPayload) for resource in resources):
-        warnings.append("Peer MTU is preview-only; applying this plan is disabled.")
+    if any(isinstance(resource.payload, PeerMtuPayload) for resource in resources) or any(
+        logical_id.startswith("peer-mtu:") for logical_id in inspection.retiring
+    ):
+        warnings.append("Peer MTU requires interactive apply with a per-route confirmation; automated apply is disabled.")
     converged = (
         not observation_errors
         and inspection.converged
@@ -318,14 +325,14 @@ def run_v4_plan(
             payload = item.action.resource.payload
             if isinstance(payload, PeerMtuPayload) and item.converged:
                 err_console.print(
-                    f"  [green]preview match[/green] {escape(item.action.resource.logical_id)}"
+                    f"  [green]peer MTU match[/green] {escape(item.action.resource.logical_id)}"
                     f" — MTU {payload.mtu}, MSS {payload.advmss}"
                 )
         for item in drifted:
             logical_id = escape(item.action.resource.logical_id)
             if isinstance(item.action.resource.payload, PeerMtuPayload) and item.observation is not None:
                 detail = " ".join(item.observation.mismatches)
-                err_console.print(f"  [yellow]preview[/yellow] {logical_id} — {escape(detail)}")
+                err_console.print(f"  [yellow]peer MTU review[/yellow] {logical_id} — {escape(detail)}")
                 continue
             if not item.waiting_on:
                 err_console.print(f"  [yellow]repair[/yellow] {logical_id}")
@@ -342,6 +349,7 @@ def run_v4_plan(
                 continue  # Already disclosed before the resource review.
             err_console.print(f"  [yellow]state[/yellow] {escape(change)}")
         for warning in warnings:
-            err_console.print(f"\n  [warn]Apply will refuse:[/warn] {escape(warning)}")
+            heading = "Peer MTU" if warning.startswith("Peer MTU") else "Apply will refuse"
+            err_console.print(f"\n  [warn]{heading}:[/warn] {escape(warning)}")
         err_console.print()
     raise typer.Exit(3 if observation_errors else exit_code)

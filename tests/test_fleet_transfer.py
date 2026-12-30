@@ -667,3 +667,21 @@ def test_peer_mtu_document_roundtrip_and_preview_only(
     forget.assert_not_called()
     execute.assert_not_called()
     assert "preview-only" in capsys.readouterr().err
+
+
+def test_peer_mtu_interactive_import_passes_confirmation_to_runtime(
+    registry: ServerRegistry, tmp_path: Path,
+) -> None:
+    from meridian.commands.peer_mtu_confirmation import confirm_route
+
+    updated = _intent(peer_mtu=[{
+        "source_server_ref": "srv-exit-b",
+        "peer_server_ref": "srv-control",
+        "mtu": 1450,
+        "review_fingerprint": "a" * 64,
+    }])
+    with patch("meridian.commands.fleet_transfer.confirmation_for", return_value=confirm_route) as admission:
+        apply, _ = _import(tmp_path, _document_text(registry, updated), _cluster(_intent()), yes=False)
+    assert _applied(apply) == updated
+    assert apply.call_args.kwargs["peer_mtu_confirm"] is confirm_route
+    assert admission.call_args.kwargs["yes"] is False

@@ -1,12 +1,12 @@
-"""Unregistered lifecycle driver and read-only plan-wide peer MTU preflight.
+"""Opt-in interactive lifecycle driver and read-only plan-wide peer MTU preflight.
 
-No CLI or production executor entry point enables this driver. Before eventual
-registration, callers must review all live peer transitions before persistence or
-mutation and still use per-route confirmation and fresh detached checks.
+Callers review all live peer transitions before persistence or mutation and use
+per-route confirmation and fresh detached checks.
 """
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -74,10 +74,21 @@ class PeerMtuLifecycleCandidate:
         if not isinstance(payload, PeerMtuPayload):
             raise ResourceReconcileError("Peer MTU lifecycle received another resource kind.")
         self._desired(payload)
+        print(
+            f"Reviewed peer route: {payload.source_address} -> {payload.peer_address}; "
+            f"MTU {payload.mtu}, MSS {payload.advmss}; review {payload.review_fingerprint}",
+            file=sys.stderr, flush=True,
+        )
         return self.apply_candidate.apply(action, binding)
 
     def retire(self, binding: ManagedResourceBinding) -> None:
-        self._source(peer_mtu_binding_payload(self.fleet_id, binding))
+        payload = peer_mtu_binding_payload(self.fleet_id, binding)
+        self._source(payload)
+        print(
+            f"Retiring peer route: {payload.source_address} -> {payload.peer_address}; "
+            f"MTU {payload.mtu}, MSS {payload.advmss}; review {payload.review_fingerprint}",
+            file=sys.stderr, flush=True,
+        )
         self.retirement_candidate.retire(binding)
 
     def preflight(self, plan: ResourcePlan, cluster: ClusterConfig) -> PeerMtuTransitionPreview:

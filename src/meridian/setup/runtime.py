@@ -34,7 +34,9 @@ from meridian.people_adoption import (
 )
 from meridian.reconciler.control_service_driver import ControlServiceDriver, ControlServiceDriverContext
 from meridian.reconciler.fence import ApplyFence, local_fence_view
+from meridian.reconciler.peer_mtu_lifecycle import PeerMtuLifecycleCandidate
 from meridian.reconciler.peer_mtu_observer import PeerMtuObserver
+from meridian.reconciler.peer_route_control import Confirm
 from meridian.reconciler.render_contract import RENDERER_CONTRACT
 from meridian.reconciler.resource_executor import (
     environment_after_apply_barrier,
@@ -131,6 +133,7 @@ class SetupRuntime:
         fence_holder: str | None = None,
         user_cut_off: Mapping[str, list[NodeCommandRecord]] | None = None,
         access_review_hash: str | None = None,
+        peer_mtu_confirm: Confirm | None = None,
     ) -> None:
         self._registry = registry
         self._cluster_loader = cluster_loader
@@ -144,6 +147,7 @@ class SetupRuntime:
         self._fence_holder = fence_holder
         self._user_cut_off = user_cut_off if user_cut_off is not None else {}
         self._access_review_hash = access_review_hash
+        self._peer_mtu_confirm = peer_mtu_confirm
         self._control_bootstrap = control_bootstrap or partial(
             bootstrap_reviewed_control_service,
             cancellation=cancellation,
@@ -285,11 +289,16 @@ class SetupRuntime:
                 hint="Review the current plan before applying it.",
             )
 
-        reject_preview_only_resources(review.plan)
+        if self._peer_mtu_confirm is None:
+            reject_preview_only_resources(review.plan)
         refuse_if_superseded()
         shadow = cluster.clone()
         forget_adopted_people(shadow)
-        validate_resource_plan_transition(review.plan, shadow)
+        needs_peer_mtu = any(resource.payload.kind == "peer_mtu" for resource in review.plan.resources) or any(
+            binding.resource_kind == "peer_mtu" for binding in review.retiring
+        )
+        allow_peer_mtu = needs_peer_mtu and self._peer_mtu_confirm is not None
+        validate_resource_plan_transition(review.plan, shadow, allow_peer_mtu=allow_peer_mtu)
         profile_history = check_profile_access(cluster, review.intent, access_review_hash=self._access_review_hash)
         targets = sorted(review.plan.deployment_contract.server_targets)
         entries = {
@@ -299,9 +308,18 @@ class SetupRuntime:
         refuse_servers_claimed_elsewhere(entries[ref].host for ref in targets)
         connections = {server_ref: self._connection_builder(entry) for server_ref, entry in entries.items()}
         addresses = {server_ref: entry.host for server_ref, entry in entries.items()}
+        peer_mtu = None
+        if allow_peer_mtu:
+            assert self._peer_mtu_confirm is not None
+            peer_mtu = PeerMtuLifecycleCandidate(
+                cluster.fleet_id or "", connections.__getitem__, addresses, self._peer_mtu_confirm
+            )
+            peer_mtu.preflight(review.plan, shadow)
         refuse_legacy_deployments({ref: connections[ref] for ref in targets}, addresses)
         control = control_payload(review.plan)
         fence = self._fence_factory(connections[control.server_ref], cluster, review)
+        if peer_mtu is not None and fence is None:
+            raise ResourceReconcileError("Peer MTU requires the control service apply fence.")
         if fence is not None:
             # Refuse a stale copy before its intent edit is saved, not only before the first action.
             fence.ensure(local_fence_view(cluster))
@@ -339,6 +357,7 @@ class SetupRuntime:
             reporter=self._reporter,
             operation=self._operation,
             fence=fence,
+            peer_mtu=peer_mtu,
         )
         if result.all_succeeded:
             if cluster.people_adoption is not None:

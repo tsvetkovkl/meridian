@@ -53,5 +53,6 @@ APPLIED_KINDS: frozenset[ResourceKind] = frozenset(
     }
 )
 
-# Preview-only kinds are never allowed through the apply boundary.
+# These kinds are preview-only by default; peer MTU needs a separately admitted
+# interactive lifecycle (never part of the ordinary driver registry).
 PREVIEW_ONLY_KINDS: frozenset[ResourceKind] = frozenset({"peer_mtu"})

@@ -1,4 +1,4 @@
-"""Read-only preflight and isolated, unregistered peer MTU retirement candidate."""
+"""Read-only preflight and isolated peer MTU retirement candidate."""
 
 from __future__ import annotations
 
