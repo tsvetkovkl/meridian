@@ -317,6 +317,7 @@
         "--repair",
         "--mtu-to",
         "--mtu-preview",
+        "--mtu-status",
         "--yes",
         "--json",
         "--context"

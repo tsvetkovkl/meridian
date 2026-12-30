@@ -8,6 +8,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Read-only `meridian check SOURCE --mtu-to PEER --mtu-status` reports managed route ownership, current-boot drift, restoration and worker artifact integrity. It does not install or apply anything, create locks, probe TCP or claim service enablement.
+
 - Internal detached peer-route worker and reproducible standalone bundle for staged commits, independent expiry, retirement and restoration after reboot. Restore requires the original review and successful DF probes; failures retain evidence, and stale timers cannot remove a later attempt. The internal undeployed journal format now records its attempt and deadline (version 2). No installation, fleet mutation or TCP performance verification is enabled.
 
 - Internal durable peer-route journal for future managed MTU application. Tracks prepared, installed, committed and retiring phases with boot-scoped ownership; refuses stale state, unsafe files and foreign routes. No systemd or routing mutations are enabled.

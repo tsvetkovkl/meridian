@@ -13,6 +13,7 @@ _FILES = (
     "reconciler/peer_route_journal.py",
     "reconciler/peer_route_trial.py",
     "reconciler/peer_route_worker.py",
+    "reconciler/peer_route_worker_contract.py",
 )
 
 

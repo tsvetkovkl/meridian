@@ -588,6 +588,7 @@ def check_cmd(
     repair: bool = typer.Option(False, "--repair", help="Reinstall and restart a stopped or broken control service"),
     mtu_to: str = typer.Option("", "--mtu-to", help="Read-only IPv4 path MTU check to a saved fleet peer"),
     mtu_preview: str = typer.Option("", "--mtu-preview", help="Preview a peer route with MTU 1280-1500; no changes"),
+    mtu_status: bool = typer.Option(False, "--mtu-status", help="Inspect managed peer-route state; no changes"),
     yes: Yes = False,
     _json: Json = False,
 ) -> None:
@@ -606,6 +607,7 @@ def check_cmd(
       [cyan]meridian check --repair[/cyan]
       [cyan]meridian check gateway --mtu-to exit[/cyan]
       [cyan]meridian check gateway --mtu-to exit --mtu-preview 1450[/cyan]
+      [cyan]meridian check gateway --mtu-to exit --mtu-status[/cyan]
     """
     from meridian.commands.health import run
 
@@ -619,6 +621,7 @@ def check_cmd(
         repair=repair,
         mtu_to=mtu_to,
         mtu_preview=mtu_preview,
+        mtu_status=mtu_status,
         yes=yes,
     )
 

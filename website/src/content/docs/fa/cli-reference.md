@@ -584,12 +584,14 @@ meridian context remove NAME [--yes]
 meridian check [SERVER] [--domain NAME] [--sni HOST] [--user USER]
                [--ssh-port PORT] [--ai] [--json]
 meridian check [CONTROL-SERVER] --repair [--yes] [--user USER] [--ssh-port PORT]
-meridian check SOURCE --mtu-to PEER [--mtu-preview MTU] [--user USER] [--ssh-port PORT] [--json]
+meridian check SOURCE --mtu-to PEER [--mtu-preview MTU | --mtu-status] [--user USER] [--ssh-port PORT] [--json]
 ```
 
 **`--mtu-to PEER`** — بررسی جداگانه و فقط خواندنی MTU مسیر IPv4 بین دو سرور ذخیره‌شده در ناوگان (نام یا IPv4). به SSH منبع نیاز دارد، نه پنل. مسیر، TCP و تعداد محدودی ping با DF بررسی می‌شوند. پیکربندی تغییر نمی‌کند، ولی cache PMTU ممکن است به‌روزرسانی شود. محدودیت ICMP معیار سرعت TCP نیست. با `--repair`، `--yes`، `--domain` یا `--sni` ترکیب نکنید.
 
 **`--mtu-preview MTU`** — همراه با `--mtu-to` مسیر پیشنهادی IPv4 `/32` با MTU از 1280 تا 1500 بایت و MSS برابر MTU منهای 40 را بررسی می‌کند. فقط خواندنی است؛ مسیر دقیق موجود یا مسیریابی سیاستی غیراستاندارد را رد می‌کند. در صورت مسیر پیش‌فرض بدون ابهام، پارامترها و اثر انگشت بررسی را نشان می‌دهد. سرعت TCP را نمی‌سنجد و هیچ تغییری اعمال نمی‌کند.
+
+**`--mtu-status`** — همراه با `--mtu-to` مسیر دقیق IPv4، دفتر مالکیت و هش فایل‌های worker را از طریق SSH با دسترسی root می‌خواند. وضعیت مدیریت‌نشده، تأییدشده، در انتظار، تعارض، مغایرت، حذف، شکست یا بازیابی در انتظار را گزارش می‌کند. هیچ آزمون شبکه، بررسی فعال‌سازی سرویس، نصب یا تغییری انجام نمی‌دهد. با `--mtu-preview` ترکیب نکنید.
 
 `--domain` و `--sni` برای سروری که هنوز deploy نشده اعمال می‌شوند: بررسی می‌کنند که دامنه به سرور ترجمه شود و هدف استتار مشخص‌شده در دسترس باشد. `--user` و `--ssh-port` کاربر و پورت ذخیره‌شدهٔ SSH را بازنویسی می‌کنند. `--ai` یک پرامپت تشخیصی آمادهٔ AI را در clipboard کپی می‌کند. `--json` یک پاکت `meridian.output/v1` شامل گزارش هر سرور و دامنهٔ بررسی چاپ می‌کند.
 

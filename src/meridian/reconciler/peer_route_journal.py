@@ -8,7 +8,6 @@ the strength of its appearance alone.
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import re
@@ -294,6 +293,8 @@ def locked_peer_journal(
     Directories must already exist, be owned by uid and have mode 0700. The lock
     basename is identical to the existing temporary trial worker's peer lock.
     """
+    import fcntl
+
     peer = peer_ipv4(peer)
     _private_dir(state_dir, uid)
     _private_dir(lock_dir, uid)

@@ -24,6 +24,7 @@ from meridian.diagnostics.peer_route_review import RouteReviewRefused
 from meridian.reconciler.peer_route_guard import GuardedPeerRoute, PeerRouteState, guarded_peer_route
 from meridian.reconciler.peer_route_journal import LockedPeerJournal, PeerRouteJournal, locked_peer_journal
 from meridian.reconciler.peer_route_trial import checked, exact_routes, snapshot
+from meridian.reconciler.peer_route_worker_contract import RESTORE_UNIT as RESTORE_UNIT
 
 STATE_DIR = Path("/var/lib/netmtu")
 LOCK_DIR = Path("/run/netmtu-locks")
@@ -31,22 +32,6 @@ WORKER = Path("/usr/lib/netmtu/worker.zip")
 BOOT_ID_FILE = Path("/proc/sys/kernel/random/boot_id")
 ROLLBACK_SECONDS = 180
 
-# Rendered only; no installation is performed by this module.
-RESTORE_UNIT = """[Unit]
-Description=Restore reviewed IPv4 peer route
-Wants=network-online.target
-After=network-online.target
-ConditionPathExists=/var/lib/netmtu/%i.json
-
-[Service]
-Type=oneshot
-UMask=0077
-TimeoutStartSec=90s
-ExecStart=/usr/bin/python3 -I /usr/lib/netmtu/worker.zip restore %i
-
-[Install]
-WantedBy=multi-user.target
-"""
 
 
 def boot_id() -> str:

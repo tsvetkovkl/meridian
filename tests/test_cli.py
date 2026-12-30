@@ -579,3 +579,27 @@ def test_peer_route_preview_dispatch(monkeypatch) -> None:
     result = runner.invoke(app, ["check", "gateway", "--mtu-to", "exit", "--mtu-preview", "1450"])
     assert result.exit_code == 0, result.output
     assert called == [("gateway", "exit", "1450")]
+
+
+@pytest.mark.parametrize("args", [
+    ["check", "gateway", "--mtu-status"],
+    ["check", "--mtu-to", "exit", "--mtu-status"],
+    ["check", "gateway", "--mtu-to", "exit", "--mtu-status", "--mtu-preview", "1450"],
+    ["check", "gateway", "--mtu-to", "exit", "--mtu-status", "--repair"],
+])
+def test_peer_route_status_invalid_input(args) -> None:
+    result = runner.invoke(app, args)
+    assert result.exit_code == 2
+    assert "--mtu-" in _strip_ansi(result.output)
+
+
+def test_peer_route_status_dispatch(monkeypatch) -> None:
+    called = []
+
+    def record(target, **kwargs):
+        called.append((target, kwargs["mtu_to"], kwargs["mtu_status"]))
+
+    monkeypatch.setattr("meridian.commands.health.run", record)
+    result = runner.invoke(app, ["check", "gateway", "--mtu-to", "exit", "--mtu-status"])
+    assert result.exit_code == 0, result.output
+    assert called == [("gateway", "exit", True)]

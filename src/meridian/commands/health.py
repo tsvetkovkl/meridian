@@ -83,6 +83,7 @@ def run(
     repair: bool = False,
     mtu_to: str = "",
     mtu_preview: str = "",
+    mtu_status: bool = False,
     yes: bool = False,
 ) -> None:
     """Check one server (or the whole fleet) and exit 0 / 4 findings / 3 inconclusive."""
@@ -92,6 +93,9 @@ def run(
         with error_context("check"):
             fail(str(exc), hint_type="user")
     preview_mtu: int | None = None
+    if mtu_status and (not mtu_to or not target or mtu_preview):
+        with error_context("check"):
+            fail("--mtu-status requires a source and --mtu-to, and excludes --mtu-preview", hint_type="user")
     if mtu_preview:
         with error_context("check"):
             if not mtu_to:
@@ -132,7 +136,8 @@ def run(
         if mtu_to:
             reports = [
                 _mtu_report(
-                    cluster, registry, target, mtu_to, user=user, port=parsed_ssh_port, preview_mtu=preview_mtu
+                    cluster, registry, target, mtu_to, user=user, port=parsed_ssh_port,
+                    preview_mtu=preview_mtu, mtu_status=mtu_status,
                 )
             ]
         else:
@@ -168,6 +173,7 @@ def _mtu_report(
     user: str,
     port: int,
     preview_mtu: int | None = None,
+    mtu_status: bool = False,
 ) -> HealthReport:
     intent = cluster.topology_intent
     source = registry.find(target)
@@ -189,9 +195,19 @@ def _mtu_report(
         fail("--mtu-to currently requires a saved peer with a unicast IPv4 address", hint_type="user")
     _announce(source)
     conn = connection_for_entry(source, user=user, port=port)
-    check = (
-        check_path_mtu(conn, address) if preview_mtu is None else check_peer_route_review(conn, address, preview_mtu)
-    )
+    if mtu_status:
+        from meridian.diagnostics.peer_route_status import check_peer_route_status, managed_route_owner
+
+        try:
+            source_address = peer_ipv4(source.host)
+            owner = managed_route_owner(cluster.fleet_id or "", source.id, destination.id)
+        except ValueError:
+            fail("--mtu-status requires an initialized fleet and a saved IPv4 source", hint_type="user")
+        check = check_peer_route_status(conn, source_address, address, owner)
+    else:
+        check = (
+            check_path_mtu(conn, address) if preview_mtu is None else check_peer_route_review(conn, address, preview_mtu)
+        )
     return health_report(
         f"{source.name or source.host} -> {destination.name or destination.host}",
         "server",
