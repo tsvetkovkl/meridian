@@ -18,7 +18,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 - Internal durable peer-route journal for future managed MTU application. Tracks prepared, installed, committed and retiring phases with boot-scoped ownership; refuses stale state, unsafe files and foreign routes. No systemd or routing mutations are enabled.
 
-- Preview-only `peer_mtu` fleet intent and typed compiler resource for reviewed directional IPv4 peer routes. A dry-run includes the request in the reviewed plan; plan inspection checks live ownership, MTU/MSS, review fingerprint and boot restoration without changing state. Real apply refuses before any mutation until managed route application and retirement are implemented.
+- Preview-only `peer_mtu` fleet intent and typed compiler resource for reviewed directional IPv4 peer routes. A dry-run includes the request in the reviewed plan; plan inspection checks live ownership, MTU/MSS, review fingerprint and boot restoration without changing state. An unregistered candidate adapter checks typed preflight, stages through the existing detached controller with explicit confirmation, and verifies commit and boot restore before returning a receipt. Real fleet apply and import remain disabled; installation and retirement integration are still pending.
 
 - Development-only `scripts/peer_mtu_trial.py` applies an explicitly approved peer MTU route in a detached systemd job and arms an independent expiry before adding it. Rechecks the reviewed route, never replaces an existing route, and removes only the verified owned route. No persistent settings or fleet apply changes.
 

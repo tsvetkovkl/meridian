@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shlex
 import unittest
 from dataclasses import replace
 from subprocess import CompletedProcess
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
+from meridian.cluster import ManagedResourceBinding
 from meridian.compiler.models import PeerMtuPayload, make_resource
 from meridian.diagnostics.peer_route_review import review_peer_route
 from meridian.diagnostics.peer_route_status import managed_route_owner
+from meridian.reconciler.peer_mtu_candidate import PeerMtuApplyCandidate
 from meridian.reconciler.peer_mtu_observer import PeerMtuObserver
 from meridian.reconciler.peer_route_journal import PeerRouteJournal
 from meridian.reconciler.peer_route_worker_bundle import worker_bundle
@@ -166,3 +169,160 @@ class TestPeerMtuObserver(unittest.TestCase):
             observe(evidence(), route_snapshot="bad snapshot")
         with self.assertRaises(ResourceReconcileError):
             observe(evidence(), route_snapshot="", snapshot_code=255)
+
+class TestPeerMtuApplyCandidate(unittest.TestCase):
+    def setUp(self):
+        self.conn = MagicMock()
+        self.connect = MagicMock(return_value=self.conn)
+        self.confirm = MagicMock(return_value=True)
+        self.candidate = PeerMtuApplyCandidate("fleet-one", self.connect, self.confirm)
+
+    def replies(self, *outputs):
+        self.conn.run.side_effect = [CompletedProcess([], 0, output, "") for output in outputs]
+
+    def test_preflight_distinguishes_installed_worker_from_missing_worker(self):
+        for data, step in (
+            (evidence(), "stage"),
+            (evidence(bundle=None, unit=None, restore=None), "install-worker"),
+        ):
+            self.replies(data, snapshot())
+            inspected = self.candidate.observer.inspect(action(), None)
+            assert inspected.next_step == step and not inspected.observation.exists
+
+    def test_refuses_unsafe_preflight_without_calling_controller(self):
+        cases = (
+            (evidence(), snapshot(exact=[ROUTE])),
+            (evidence(), snapshot(matching=[{"dst": "default", "gateway": "198.51.100.1",
+                                             "dev": "eth0", "metric": 200}])),
+            (evidence(bundle=None, unit=None, restore=None), snapshot()),
+            (evidence(routes=[ROUTE]),),
+            (evidence(INSTALLED, [ROUTE]),),
+            (evidence(COMMITTED, [ROUTE], restore=properties(False)),),
+            (evidence(COMMITTED, [ROUTE], bundle="c" * 64),),
+            (evidence(COMMITTED, [ROUTE], restore=None),),
+        )
+        for replies in cases:
+            self.replies(*replies)
+            with patch("meridian.reconciler.peer_mtu_candidate.PeerRouteControl") as control:
+                with self.assertRaises(ResourceReconcileError):
+                    self.candidate.apply(action(), None)
+                control.assert_not_called()
+        self.confirm.assert_not_called()
+
+    def test_wrong_binding_refuses_before_ssh(self):
+        reviewed = action()
+        foreign = ManagedResourceBinding(
+            logical_id=reviewed.resource.logical_id, resource_kind="peer_mtu",
+            server_ref="srv-exit", remote_id="b" * 64,
+        )
+        with self.assertRaises(ResourceReconcileError):
+            self.candidate.apply(reviewed, foreign)
+        self.connect.assert_not_called()
+
+    def test_missing_journal_for_existing_binding_does_not_recreate(self):
+        reviewed = action()
+        binding = ManagedResourceBinding(
+            logical_id=reviewed.resource.logical_id, resource_kind="peer_mtu",
+            server_ref="srv-exit", remote_id=OWNER,
+        )
+        self.replies(evidence(), snapshot())
+        with patch("meridian.reconciler.peer_mtu_candidate.PeerRouteControl") as control:
+            with self.assertRaises(ResourceReconcileError):
+                self.candidate.apply(reviewed, binding)
+            control.assert_not_called()
+
+    def test_already_committed_never_stages(self):
+        self.replies(evidence(COMMITTED, [ROUTE]))
+        with patch("meridian.reconciler.peer_mtu_candidate.PeerRouteControl") as control:
+            assert self.candidate.apply(action(), None).remote_id == OWNER
+            control.assert_not_called()
+        self.confirm.assert_not_called()
+
+    def test_apply_requires_confirmation_and_post_observation(self):
+        self.replies(evidence(), snapshot(), evidence(COMMITTED, [ROUTE]))
+        with patch("meridian.reconciler.peer_mtu_candidate.PeerRouteControl") as control:
+            control.return_value.apply.return_value = True
+            assert self.candidate.apply(action(), None).remote_id == OWNER
+            control.return_value.apply.assert_called_once_with(1450, REVIEW.fingerprint, self.confirm)
+            assert self.conn.run.call_count == 3
+
+    def test_declined_or_ambiguous_operation_is_not_retried(self):
+        for failure in (False, OSError("connection dropped")):
+            self.replies(evidence(), snapshot())
+            with patch("meridian.reconciler.peer_mtu_candidate.PeerRouteControl") as control:
+                if isinstance(failure, Exception):
+                    control.return_value.apply.side_effect = failure
+                else:
+                    control.return_value.apply.return_value = failure
+                with self.assertRaises(ResourceReconcileError) as raised:
+                    self.candidate.apply(action(), None)
+                assert type(raised.exception) is ResourceReconcileError
+                control.return_value.apply.assert_called_once()
+
+    def test_unverified_commit_never_returns_receipt(self):
+        self.replies(evidence(), snapshot(), evidence(COMMITTED, [ROUTE], restore=properties(False)))
+        with patch("meridian.reconciler.peer_mtu_candidate.PeerRouteControl") as control:
+            control.return_value.apply.return_value = True
+            with self.assertRaises(ResourceReconcileError):
+                self.candidate.apply(action(), None)
+            control.return_value.apply.assert_called_once()
+
+    def test_real_controller_over_fake_ssh(self):
+        # Include the real controller and its timer/commit checks, but never run SSH.
+        for scenario in ("commit", "decline", "lost-commit"):
+            record = None
+            enabled = False
+            mutations = []
+
+            def run(command, *, timeout, sudo=True, retries=1):
+                nonlocal record, enabled
+                assert retries == 1
+                argv = shlex.split(command)
+                result = ""
+                if argv[0] in ("python3", "/usr/bin/python3"):
+                    result = evidence(record, [ROUTE] if record else [], restore=properties(enabled))
+                elif "route get" in command:
+                    assert not sudo
+                    result = snapshot()
+                elif argv[:2] == ["systemctl", "show"]:
+                    result = properties(enabled)
+                elif argv[:2] == ["systemctl", "is-active"]:
+                    result = "active"
+                elif argv[0] == "ping":
+                    pass
+                elif argv[0] == "systemd-run":
+                    args = argv[argv.index("/usr/lib/netmtu/worker.zip") + 1:]
+                    mutations.append(args[0])
+                    if args[0] == "stage":
+                        assert args[1:] == [PEER, SOURCE, "1450", REVIEW.fingerprint, OWNER]
+                        record = INSTALLED
+                    elif args[0] == "commit":
+                        assert args[1:] == [PEER, OWNER, INSTALLED.attempt_id]
+                        record = COMMITTED
+                        if scenario == "lost-commit":
+                            raise OSError("reply lost")
+                    else:
+                        raise AssertionError(args)
+                elif argv[:2] == ["systemctl", "enable"]:
+                    assert record == COMMITTED
+                    mutations.append("enable")
+                    enabled = True
+                else:
+                    raise AssertionError(argv)
+                return CompletedProcess(argv, 0, result, "")
+
+            self.conn.run.side_effect = run
+            self.confirm.reset_mock()
+            self.confirm.return_value = scenario != "decline"
+            if scenario == "commit":
+                assert self.candidate.apply(action(), None).remote_id == OWNER
+                assert mutations == ["stage", "commit", "enable"]
+                assert enabled
+            else:
+                with self.assertRaises(ResourceReconcileError):
+                    self.candidate.apply(action(), None)
+                assert mutations == (["stage"] if scenario == "decline" else ["stage", "commit"])
+                assert not enabled
+            assert self.confirm.call_count == 1
+            assert self.confirm.call_args.args[0] == "COMMIT"
+            assert 0 < self.confirm.call_args.args[1] <= 90

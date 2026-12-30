@@ -6,7 +6,8 @@ import hashlib
 import json
 import shlex
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Literal
 
 from meridian.compiler.models import PeerMtuPayload, canonical_hash
 from meridian.diagnostics.peer_route_review import RouteReviewRefused, review_peer_route, route_snapshot_command
@@ -21,6 +22,14 @@ if TYPE_CHECKING:
     from meridian.ssh import ServerConnection
 
 
+@dataclass(frozen=True)
+class PeerMtuInspection:
+    """A positive preflight classification, separate from the plan's display messages."""
+
+    observation: ResourceObservation
+    next_step: Literal["stage", "install-worker", "already-committed", "refuse"]
+
+
 class PeerMtuObserver:
     """Compare reviewed intent with current, directional, fleet-owned route evidence."""
 
@@ -33,11 +42,27 @@ class PeerMtuObserver:
         action: ResourceAction,
         binding: ManagedResourceBinding | None,
     ) -> ResourceObservation:
+        return self.inspect(action, binding).observation
+
+    def inspect(
+        self,
+        action: ResourceAction,
+        binding: ManagedResourceBinding | None,
+    ) -> PeerMtuInspection:
         from meridian.reconciler.server_evidence import require_successful_evidence
 
         payload = payload_of(action, PeerMtuPayload)
         source, peer = str(payload.source_address), str(payload.peer_address)
         owner = managed_route_owner(self.fleet_id, payload.server_ref, payload.peer_server_ref)
+        if binding is not None and (
+            binding.logical_id != action.resource.logical_id
+            or binding.resource_kind != "peer_mtu"
+            or binding.server_ref != payload.server_ref
+            or binding.remote_id != owner
+        ):
+            raise ResourceReconcileError("Saved peer MTU binding does not match the reviewed directional owner.")
+        if payload.advmss != payload.mtu - 40:
+            raise ResourceReconcileError("Reviewed peer MTU and MSS are inconsistent.")
         conn = self.connection_for(payload.server_ref)
         observed = conn.run(
             shlex.join(("python3", "-I", "-c", REMOTE_STATUS, peer, "--restore-unit")), timeout=25,
@@ -60,6 +85,7 @@ class PeerMtuObserver:
             raise ResourceReconcileError("Peer route restore enablement evidence is unavailable.")
 
         mismatches: list[str] = []
+        next_step: Literal["stage", "install-worker", "already-committed", "refuse"] = "refuse"
         projection: dict[str, object] = {
             "state": status.state, "worker": status.worker, "restore": status.restore,
             "review": record.review.fingerprint if record else None,
@@ -81,6 +107,7 @@ class PeerMtuObserver:
                     projection["fresh_review"] = fresh.fingerprint
                     if fresh.source == source and fresh.fingerprint == payload.review_fingerprint:
                         mismatches.append("Current route review matches the requested fingerprint.")
+                        next_step = "install-worker" if status.worker == "not installed" else "stage"
                     else:
                         mismatches.append("Route review has changed; obtain a fresh preview.")
         elif status.state != "committed":
@@ -97,9 +124,19 @@ class PeerMtuObserver:
             mismatches.append(f"Worker: {status.worker}. Boot restore: {status.restore}.")
 
         matches = status.state == "committed" and record is not None and status.healthy and not mismatches
-        return ResourceObservation(
-            exists=status.state != "unmanaged",
-            observed_hash=action.expected_hash if matches else canonical_hash(projection),
-            remote_id=owner if record is not None else "",
-            mismatches=mismatches,
+        if binding is not None and status.state == "unmanaged":
+            # A known binding without a journal may be interrupted retirement or lost
+            # ownership evidence. Never turn that into a fresh creation automatically.
+            mismatches.append("Saved binding has no remote ownership journal; inspect before staging.")
+            next_step = "refuse"
+        if matches:
+            next_step = "already-committed"
+        return PeerMtuInspection(
+            observation=ResourceObservation(
+                exists=status.state != "unmanaged",
+                observed_hash=action.expected_hash if matches else canonical_hash(projection),
+                remote_id=owner if record is not None else "",
+                mismatches=mismatches,
+            ),
+            next_step=next_step,
         )
