@@ -32,7 +32,7 @@ def route(**overrides):
     row = {
         "dst": PEER, "gateway": "198.51.100.1", "dev": "eth0",
         "prefsrc": "198.51.100.10", "protocol": "static", "metric": 42760,
-        "metrics": {"mtu": 1450, "advmss": 1410}, "flags": [],
+        "metrics": [{"mtu": 1450, "advmss": 1410}], "flags": [],
     }
     row.update(overrides)
     return row
@@ -51,6 +51,8 @@ def test_add_and_rollback_are_scoped_to_the_same_reviewed_host_route() -> None:
     assert guard.state(evidence, owner_fingerprint=fingerprint) is PeerRouteState.OWNED
     assert guard.rollback_argv(evidence, owner_fingerprint=fingerprint) == (*add[:3], "del", *add[4:])
     assert guard.rollback_argv("[]", owner_fingerprint=fingerprint) is None
+    assert guard.state(json.dumps([route(metrics={"mtu": 1450, "advmss": 1410})]),
+                       owner_fingerprint=fingerprint) is PeerRouteState.OWNED
 
 
 def test_adding_requires_fresh_evidence_and_approval() -> None:
@@ -70,6 +72,8 @@ def test_adding_requires_fresh_evidence_and_approval() -> None:
         [route(metric=99)],
         [route(metrics={"mtu": 1400, "advmss": 1360})],
         [route(metrics={"mtu": 1450, "advmss": 1410, "rtt": 10})],
+        [route(metrics=[{"mtu": 1450}, {"advmss": 1410}])],
+        [route(metrics=[{"mtu": 1450, "advmss": 1410, "rtt": 10}])],
         [route(table=100)],
         [route(protocol="boot")],
         [route(prefsrc="198.51.100.11")],
@@ -100,3 +104,4 @@ def test_unavailable_evidence_is_not_absence(evidence) -> None:
     guard = guarded_peer_route(snapshot(), PEER, 1450)
     with pytest.raises(ValueError):
         guard.rollback_argv(evidence, owner_fingerprint=guard.review.fingerprint)
+

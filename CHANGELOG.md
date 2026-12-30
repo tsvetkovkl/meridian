@@ -8,6 +8,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Development-only `scripts/peer_mtu_trial.py` applies an explicitly approved peer MTU route in a detached systemd job and arms an independent expiry before adding it. Rechecks the reviewed route, never replaces an existing route, and removes only the verified owned route. No persistent settings or fleet apply changes.
+
 - Internal peer-route reconciliation guards construct only reviewed IPv4 /32 add/delete argument vectors and refuse stale reviews, foreign routes and incomplete ownership evidence. Not yet connected to topology apply; no server behavior changes.
 
 - `meridian check SOURCE --mtu-to PEER --mtu-preview MTU` reviews a candidate peer-specific IPv4 route without modifying it. Existing exact routes, policy routing and ambiguous default routes refuse rather than being overwritten; the preview includes a deterministic fingerprint, not apply authorization.

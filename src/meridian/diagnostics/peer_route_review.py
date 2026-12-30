@@ -13,13 +13,13 @@ import re
 import shlex
 import time
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from meridian.core.execution import ServerConnection
-from meridian.core.verification import VerificationCheck
-from meridian.diagnostics.evidence import finding, finish_check
 from meridian.diagnostics.mtu_probe import peer_ipv4
-from meridian.ssh import SSHError
+
+if TYPE_CHECKING:
+    from meridian.core.execution import ServerConnection
+    from meridian.core.verification import VerificationCheck
 
 MIN_MTU = 1280
 MAX_MTU = 1500
@@ -172,11 +172,19 @@ def review_peer_route(output: str, peer: str, mtu: int) -> PeerRouteReview:
     return PeerRouteReview(peer, source, gateway, device, interface_mtu, default_metric, mtu, mtu - 40)
 
 
+def route_snapshot_command(peer: str) -> str:
+    """The same bounded, read-only snapshot used for preview and guarded trials."""
+    return f"sh -c {shlex.quote(_SNAPSHOT_SCRIPT)} sh {shlex.quote(peer_ipv4(peer))}"
+
+
 def check_peer_route_review(conn: ServerConnection, peer: str, mtu: int) -> VerificationCheck:
     """Observe and describe a candidate route; never apply it."""
+    from meridian.diagnostics.evidence import finding, finish_check
+    from meridian.ssh import SSHError
+
     started = time.monotonic()
     peer = peer_ipv4(peer)
-    command = f"sh -c {shlex.quote(_SNAPSHOT_SCRIPT)} sh {shlex.quote(peer)}"
+    command = route_snapshot_command(peer)
     try:
         result = conn.run(command, timeout=20, sudo=False)
         if result.returncode:
@@ -202,3 +210,4 @@ def check_peer_route_review(conn: ServerConnection, peer: str, mtu: int) -> Veri
             f"Review {review.fingerprint}. No settings changed; TCP performance not verified.",
         )
     return finish_check("peer_route_review", "IPv4 peer route preview", [evidence], started)
+

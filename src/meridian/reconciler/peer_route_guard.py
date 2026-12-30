@@ -69,6 +69,10 @@ class GuardedPeerRoute:
         }:
             return False
         metrics = row.get("metrics")
+        # iproute2 emits an array containing one object; accept the single-object
+        # representation as well, but not multiple metric groups or extra fields.
+        if isinstance(metrics, list) and len(metrics) == 1:
+            metrics = metrics[0]
         return (
             row.get("dst") in (route.peer, f"{route.peer}/32")
             and row.get("gateway") == route.gateway
@@ -96,3 +100,4 @@ class GuardedPeerRoute:
 def guarded_peer_route(snapshot: str, peer: str, mtu: int) -> GuardedPeerRoute:
     """Build the guard from complete read-only review evidence."""
     return GuardedPeerRoute(review_peer_route(snapshot, peer, mtu))
+
