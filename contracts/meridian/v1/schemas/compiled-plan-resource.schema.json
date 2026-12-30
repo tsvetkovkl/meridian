@@ -42,7 +42,8 @@
         "node_workload",
         "client_endpoint",
         "control_user",
-        "service_settings"
+        "service_settings",
+        "peer_mtu"
       ],
       "title": "Kind",
       "type": "string"

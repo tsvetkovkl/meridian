@@ -31,6 +31,7 @@ ResourceKind = Literal[
     "client_endpoint",
     "control_user",
     "service_settings",
+    "peer_mtu",
 ]
 
 # The kinds a reviewed plan applies. The compiler's panel-shaped first pass names
@@ -51,3 +52,6 @@ APPLIED_KINDS: frozenset[ResourceKind] = frozenset(
         "service_settings",
     }
 )
+
+# Preview-only kinds are never allowed through the apply boundary.
+PREVIEW_ONLY_KINDS: frozenset[ResourceKind] = frozenset({"peer_mtu"})

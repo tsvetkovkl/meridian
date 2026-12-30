@@ -103,6 +103,10 @@ def map_server_refs(document: dict[str, Any], rename: Callable[[str], str]) -> N
         hops = relay.get("hop_server_refs")
         if isinstance(hops, list):
             relay["hop_server_refs"] = [one(hop) for hop in hops]
+    for route in _mappings(document.get("peer_mtu")):
+        for field in ("source_server_ref", "peer_server_ref"):
+            if field in route:
+                route[field] = one(route[field])
     metadata = document.get("server_metadata")
     if isinstance(metadata, dict):
         document["server_metadata"] = {one(ref): value for ref, value in metadata.items()}
@@ -285,6 +289,8 @@ def _change(*, name: str, target: str, field: str, before: Any, after: Any) -> I
 
 
 def _render(value: Any) -> str:
+    if isinstance(value, BaseModel):
+        return _render(value.model_dump(mode="json"))
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, list | tuple):

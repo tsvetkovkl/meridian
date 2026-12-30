@@ -8,6 +8,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Preview-only `peer_mtu` fleet intent and typed compiler resource for reviewed directional IPv4 peer routes. A dry-run includes the request in the reviewed plan; real apply refuses before any mutation until managed route application and retirement are implemented.
+
 - Development-only `scripts/peer_mtu_trial.py` applies an explicitly approved peer MTU route in a detached systemd job and arms an independent expiry before adding it. Rechecks the reviewed route, never replaces an existing route, and removes only the verified owned route. No persistent settings or fleet apply changes.
 
 - Internal peer-route reconciliation guards construct only reviewed IPv4 /32 add/delete argument vectors and refuse stale reviews, foreign routes and incomplete ownership evidence. Not yet connected to topology apply; no server behavior changes.

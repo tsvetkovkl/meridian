@@ -1,5 +1,6 @@
 # compiler — pure finite topology compilation
 ## Design decisions
+**Peer MTU is preview-only** — opt-in directional resources bind both resolved IPv4 addresses, MTU, derived MSS and the route review fingerprint. Empty requests leave old plan hashes unchanged. No route mutation is compiled into shell commands.
 **People never compile** — access retains its legacy squad label; account creation belongs to setup seeds and the service, while the old kind remains available for retirement.
 **App rules travel with delivery** — compile the reviewed response list into service settings only; empty lists stay omitted and app choices never change node resources.
 **Topology probes stay separate** — `probes.py` builds verification resources from the reviewed graph; the compile spine only orders them.

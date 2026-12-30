@@ -11,7 +11,7 @@ from meridian.compiler.models import CompiledResource, ResourceKind, ResourcePla
 from meridian.core.apply import CompiledApplyActionStatus
 from meridian.core.errors import MeridianError
 from meridian.core.models import CoreModel
-from meridian.core.resources import APPLIED_KINDS
+from meridian.core.resources import APPLIED_KINDS, PREVIEW_ONLY_KINDS
 
 PayloadT = TypeVar("PayloadT")
 
@@ -213,6 +213,15 @@ class ResourceDriver(Protocol):
 
 
 ResourceDrivers = dict[ResourceKind, ResourceDriver]
+
+
+def reject_preview_only_resources(plan: ResourcePlan) -> None:
+    if any(resource.payload.kind in PREVIEW_ONLY_KINDS for resource in plan.resources):
+        raise ResourceReconcileError(
+            "Peer MTU is preview-only; applying this plan is disabled.",
+            category="user",
+            hint="Use fleet import --dry-run until managed route apply and retirement are supported.",
+        )
 
 
 def assert_complete_driver_registry(drivers: ResourceDrivers) -> None:

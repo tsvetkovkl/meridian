@@ -45,6 +45,7 @@ from meridian.reconciler.resources import (
     build_resource_actions,
     observation_converges,
     observation_shortfall,
+    reject_preview_only_resources,
 )
 from meridian.reconciler.retirement import retire, retired_bindings, unretirable
 from meridian.reconciler.stall_retry import StallNotice, StallRetry, stall_event_notice
@@ -309,6 +310,7 @@ def validate_resource_plan_transition(
     Callers persist the new intent right after this check, so every refusal
     must happen here rather than once execution starts.
     """
+    reject_preview_only_resources(plan)
     refuse_unresolved_pending_plan(plan, cluster)
     blocked = unretirable(retired_bindings(plan, cluster))
     if blocked:
@@ -325,6 +327,9 @@ def inspect_resource_plan(
     generation = inspection_generation(plan, cluster)
     inspections: list[ResourceInspection] = []
     for action in build_resource_actions(plan, generation):
+        if action.resource.payload.kind == "peer_mtu":
+            inspections.append(ResourceInspection(action=action, error="Peer MTU is preview-only; no route applied."))
+            continue
         driver = drivers.get(action.resource.payload.kind)
         if driver is None:
             inspections.append(

@@ -1099,6 +1099,45 @@
       "title": "OwnerContact",
       "type": "object"
     },
+    "PeerMtuIntent": {
+      "additionalProperties": false,
+      "description": "Reviewed, directional IPv4 peer-route MTU request.",
+      "properties": {
+        "mtu": {
+          "maximum": 1500,
+          "minimum": 1280,
+          "title": "Mtu",
+          "type": "integer"
+        },
+        "peer_server_ref": {
+          "maxLength": 120,
+          "minLength": 1,
+          "pattern": "^[^\\r\\n\\t]+$",
+          "title": "Peer Server Ref",
+          "type": "string"
+        },
+        "review_fingerprint": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Review Fingerprint",
+          "type": "string"
+        },
+        "source_server_ref": {
+          "maxLength": 120,
+          "minLength": 1,
+          "pattern": "^[^\\r\\n\\t]+$",
+          "title": "Source Server Ref",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_server_ref",
+        "peer_server_ref",
+        "mtu",
+        "review_fingerprint"
+      ],
+      "title": "PeerMtuIntent",
+      "type": "object"
+    },
     "PlainResolver": {
       "additionalProperties": false,
       "properties": {
@@ -1737,6 +1776,14 @@
       "default": true,
       "title": "Harden",
       "type": "boolean"
+    },
+    "peer_mtu": {
+      "items": {
+        "$ref": "#/$defs/PeerMtuIntent"
+      },
+      "maxItems": 64,
+      "title": "Peer Mtu",
+      "type": "array"
     },
     "routes": {
       "items": {

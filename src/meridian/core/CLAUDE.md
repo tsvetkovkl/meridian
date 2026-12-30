@@ -1,5 +1,6 @@
 # core — Transport-neutral Meridian contracts
 ## Design decisions
+- `peer_mtu` names directional pairs of distinct declared server refs, a bounded IPv4 MTU and the recent route review fingerprint. Empty lists stay omitted; fleet documents map both refs, preserve omitted requests, and explicitly clear with `[]`.
 - Core never imports CLI globals, Typer, Rich, commands, console or config. Requests and results use immutable, strict Pydantic contracts.
 - `SetupIntent.relay_destination()` resolves a relay's terminal workload and protocol path; optional `gateway_ref` selects a gateway while `exit_ref` names its Reality blueprint owner. Opt-in `relay_only` requires hardening and at least one targeting relay. `reality_xhttp` requires relay-only and the Meridian backend; the fleet document hides and preserves its generated path. Independent `bridge_transport` defaults to TCP; XHTTP requires a hardened Meridian relay-only gateway.
 - `topology.py` owns finite reviewed roles, paths, routes and delivery. `AccessIntent` retains only the legacy squad label; people never enter compiler input.

@@ -1,5 +1,6 @@
 # commands — One module per subcommand
 ## Design decisions
+- Fleet import previews `peer_mtu` declarations but rejects a real import before presentation changes, network checks or forgetting unreachable servers. No route mutation is supported at this stage.
 - `check --mtu-to` is a source-side check between saved fleet peers; `--mtu-preview` inspects a candidate route instead of sending size probes. Neither talks to the panel or applies settings.
 - `panel --tunnel --open` starts the browser only after the verified SSH proxy and owner status are ready; a browser failure does not close the tunnel.
 - CLI registration parses flags and delegates to command modules; client registration lives in `cli_client.py`.

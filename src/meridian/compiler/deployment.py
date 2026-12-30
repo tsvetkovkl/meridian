@@ -17,6 +17,10 @@ def normalized_intent(intent: SetupIntent) -> dict[str, Any]:
         for key in ("profile_title", "owner_contact", "update_interval_hours"):
             payload["delivery"].pop(key, None)
         payload.pop("server_metadata", None)
+    if "peer_mtu" in payload:
+        payload["peer_mtu"] = sorted(
+            payload["peer_mtu"], key=lambda route: (route["source_server_ref"], route["peer_server_ref"])
+        )
     payload["exits"] = sorted(payload["exits"], key=lambda value: value["id"])
     for exit_ in payload["exits"]:
         exit_["paths"] = sorted(exit_["paths"], key=lambda value: value["id"])

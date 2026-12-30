@@ -384,6 +384,21 @@ class DeliveryIntent(OwnerContactSettings, ResponseRuleSettings):
         return formats
 
 
+class PeerMtuIntent(CoreModel):
+    """Reviewed, directional IPv4 peer-route MTU request."""
+
+    source_server_ref: ServerReferenceValue
+    peer_server_ref: ServerReferenceValue
+    mtu: int = Field(ge=1280, le=1500)
+    review_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+    @model_validator(mode="after")
+    def distinct_peers(self) -> Self:
+        if self.source_server_ref == self.peer_server_ref:
+            raise ValueError("Peer MTU requires distinct servers.")
+        return self
+
+
 class SetupIntent(CoreModel):
     """Complete user intent consumed by the pure topology compiler."""
 
@@ -398,6 +413,7 @@ class SetupIntent(CoreModel):
     access_profiles: list[AccessProfileIntent] = Field(
         default_factory=list, max_length=64, exclude_if=lambda profiles: not profiles
     )
+    peer_mtu: list[PeerMtuIntent] = Field(default_factory=list, max_length=64, exclude_if=lambda value: not value)
     delivery: DeliveryIntent = Field(default_factory=DeliveryIntent)
     harden: bool = True  # SSH key-only auth + fail2ban; off when other services share the servers
     # Pass each client's real address to Xray and the panel (PROXY protocol, X-Forwarded-For).
@@ -454,8 +470,24 @@ class SetupIntent(CoreModel):
         """Exits as clients see them: the control server's first, then the rest by ID."""
         return sorted(self.exits, key=lambda item: (item.server_ref != self.control.server_ref, item.id))
 
+    def validate_peer_mtu(self) -> None:
+        if not self.peer_mtu:
+            return
+        if self.control.backend != "meridian" or not self.harden:
+            raise ValueError("Peer MTU requires a hardened Meridian fleet.")
+        refs = set(self.declared_server_refs())
+        pairs: set[tuple[str, str]] = set()
+        for route in self.peer_mtu:
+            pair = (route.source_server_ref, route.peer_server_ref)
+            if pair[0] == pair[1] or not set(pair) <= refs:
+                raise ValueError("Peer MTU must name two distinct declared servers.")
+            if pair in pairs:
+                raise ValueError("Duplicate directional peer MTU route.")
+            pairs.add(pair)
+
     @model_validator(mode="after")
     def validate_references(self) -> Self:
+        self.validate_peer_mtu()
         if self.control.private_admin_only and (self.control.backend != "meridian" or not self.harden):
             raise ValueError("Private administration requires a hardened Meridian control server.")
         if self.control.disable_legacy_uuid_links and self.control.backend != "meridian":

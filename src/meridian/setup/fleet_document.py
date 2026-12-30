@@ -97,6 +97,8 @@ def parse_fleet_document(text: str) -> dict[str, Any]:
 def intent_from_document(document: dict[str, Any], current: SetupIntent, registry: ServerRegistry) -> SetupIntent:
     """The validated intent a parsed document describes, with shelf IDs and the saved transport paths."""
     data = copy.deepcopy(document)
+    if "peer_mtu" not in data and current.peer_mtu:
+        data["peer_mtu"] = [route.model_dump(mode="json") for route in current.peer_mtu]
     listed = sorted({field for path in document_paths(data) for field in path if field in OMITTED_PATH_FIELDS})
     if listed:
         raise CoreInputError(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 from collections import defaultdict
 
 from meridian.compiler.access_profiles import validate_profile_backend
@@ -41,6 +42,7 @@ from meridian.compiler.models import (
     NginxRouteSpec,
     NodeBindingPayload,
     NodeRuntimePayload,
+    PeerMtuPayload,
     ResourcePlan,
     ResourcePostcondition,
     SubscriptionSettingsPayload,
@@ -83,6 +85,10 @@ def compile_topology(
         for gateway in intent.routing_gateways
     ):
         raise TopologyCompileError("XHTTP bridge transport requires a hardened Meridian relay-only gateway.")
+    try:
+        intent.validate_peer_mtu()
+    except ValueError as exc:
+        raise TopologyCompileError(str(exc)) from exc
     validate_profile_backend(intent)
     validate_delivery_backend(intent)
     reviewed_contract = deployment_contract if deployment_contract is not None else DeploymentContract()
@@ -429,6 +435,39 @@ def compile_topology(
     attach_server_baselines(builder, baseline_ids)
     if intent.control.backend == "meridian":
         builder = to_meridian_backend(builder, intent)
+    for route in intent.peer_mtu:
+        source = reviewed_contract.server_targets.get(route.source_server_ref)
+        peer = reviewed_contract.server_targets.get(route.peer_server_ref)
+        if source is None or peer is None:
+            raise TopologyCompileError("Peer MTU requires reviewed deployment addresses for both servers.")
+        try:
+            source_ip = ipaddress.IPv4Address(source.host)
+            peer_ip = ipaddress.IPv4Address(peer.host)
+        except ValueError as exc:
+            raise TopologyCompileError("Peer MTU only supports IPv4 deployment addresses.") from exc
+        if source_ip == peer_ip or any(
+            address.is_unspecified or address.is_loopback or address.is_multicast or address.is_reserved
+            for address in (source_ip, peer_ip)
+        ):
+            raise TopologyCompileError("Peer MTU requires two distinct unicast server addresses.")
+        logical_id = "peer-mtu:" + stable_token(
+            f"{route.source_server_ref}|{source_ip}|{route.peer_server_ref}|{peer_ip}"
+        )
+        builder.add(
+            logical_id,
+            PeerMtuPayload(
+                server_ref=route.source_server_ref,
+                peer_server_ref=route.peer_server_ref,
+                source_address=str(source_ip),
+                peer_address=str(peer_ip),
+                mtu=route.mtu,
+                advmss=route.mtu - 40,
+                review_fingerprint=route.review_fingerprint,
+            ),
+            dependencies=[
+                baseline_ids[route.source_server_ref], baseline_ids[route.peer_server_ref], "control:service"
+            ],
+        )
     ordered = builder.ordered()
     intent_hash = canonical_hash(normalized_intent(intent))
     plan_hash = compute_plan_hash(

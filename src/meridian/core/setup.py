@@ -33,6 +33,7 @@ from meridian.core.topology import (
     EgressPoolIntent,
     ExitIntent,
     OrderedRouteIntent,
+    PeerMtuIntent,
     ProtocolPathIntent,
     RoutingGatewayIntent,
     SetupIntent,
@@ -221,6 +222,7 @@ class SetupDraft(CoreModel):
     server_metadata: dict[ServerReferenceValue, ServerMetadata] = Field(
         default_factory=dict, exclude_if=lambda metadata: not metadata
     )
+    peer_mtu: list[PeerMtuIntent] = Field(default_factory=list, max_length=64, exclude_if=lambda value: not value)
     roles: SetupRoleSelection | None = None
     paths: SetupPathSelection | None = None
     routing: SetupRoutingSelection | None = None
@@ -282,6 +284,7 @@ class SetupDraft(CoreModel):
             completed_stages=list(SETUP_STAGE_ORDER[:5]),
             server_refs=server_refs,
             server_metadata=intent.server_metadata,
+            peer_mtu=intent.peer_mtu,
             roles=roles,
             paths=SetupPathSelection(
                 exits=[
@@ -323,6 +326,8 @@ class SetupDraft(CoreModel):
     def invalidate_from(self, stage: SetupStage) -> SetupDraft:
         """Return a draft with the edited stage and every dependent stage invalidated."""
         stage_index = SETUP_STAGE_ORDER.index(stage)
+        if self.peer_mtu and stage_index <= SETUP_STAGE_ORDER.index("roles"):
+            raise ValueError("Peer MTU routes must be edited via a reviewed fleet import.")
         if (
             stage_index <= SETUP_STAGE_ORDER.index("roles")
             and self.roles
@@ -428,6 +433,7 @@ class SetupDraft(CoreModel):
             for gateway in self.roles.routing_gateways
         ]
         intent = SetupIntent(
+            peer_mtu=self.peer_mtu,
             server_metadata={ref: metadata for ref, metadata in self.server_metadata.items() if ref in role_servers},
             control=self.roles.control,
             exits=exits,

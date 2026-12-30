@@ -47,6 +47,7 @@ from meridian.reconciler.resources import (
     ResourceInspectionResult,
     ResourceReconcileError,
     assert_complete_driver_registry,
+    reject_preview_only_resources,
 )
 from meridian.reconciler.retirement import retired_bindings, retirement_review_hash, retiring_server_refs
 from meridian.reconciler.server_drivers import (
@@ -277,6 +278,7 @@ class SetupRuntime:
                 hint="Review the current plan before applying it.",
             )
 
+        reject_preview_only_resources(review.plan)
         refuse_if_superseded()
         shadow = cluster.clone()
         forget_adopted_people(shadow)

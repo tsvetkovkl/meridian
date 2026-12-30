@@ -628,3 +628,42 @@ def test_old_fleet_document_cannot_reopen_private_ingress(registry: ServerRegist
     assert getattr(intent_from_document(document, current, registry).control, flag) is True
     document["control"][flag] = False
     assert getattr(intent_from_document(document, current, registry).control, flag) is False
+
+
+def test_peer_mtu_document_roundtrip_and_preview_only(
+    registry: ServerRegistry, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    request = {
+        "source_server_ref": "srv-exit-b",
+        "peer_server_ref": "srv-control",
+        "mtu": 1450,
+        "review_fingerprint": "a" * 64,
+    }
+    current = _intent()
+    updated = _intent(peer_mtu=[request])
+    text = _document_text(registry, updated)
+    doc = parse_fleet_document(text)
+    assert doc["peer_mtu"][0]["source_server_ref"] == "frankfurt"
+    assert doc["peer_mtu"][0]["peer_server_ref"] == "helsinki"
+    assert intent_from_document(doc, current, registry) == updated
+    omitted = parse_fleet_document(_document_text(registry, current))
+    assert intent_from_document(omitted, updated, registry) == updated
+    omitted["peer_mtu"] = []
+    assert intent_from_document(omitted, updated, registry) == current
+
+    apply, _ = _import(tmp_path, text, _cluster(current), dry_run=True)
+    apply.assert_not_called()
+    assert "preview-only" in capsys.readouterr().err
+
+    file = tmp_path / "peer-mtu.yml"
+    file.write_text(text, encoding="utf-8")
+    with (
+        patch("meridian.commands.fleet_transfer.load_topology_cluster", return_value=_cluster(current)),
+        patch("meridian.commands.fleet_transfer.forget_unreachable_servers") as forget,
+        patch("meridian.commands.fleet_transfer.apply_reviewed_intent") as execute,
+        pytest.raises(typer.Exit),
+    ):
+        run_import(str(file), yes=True)
+    forget.assert_not_called()
+    execute.assert_not_called()
+    assert "preview-only" in capsys.readouterr().err

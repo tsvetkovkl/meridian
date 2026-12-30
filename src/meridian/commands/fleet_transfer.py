@@ -130,6 +130,11 @@ def _import(source: str, *, dry_run: bool, yes: bool, forget_unreachable: bool, 
         )
         updated = intent_from_document(topology, current, registry)
         require_profile_backend(updated)
+        if updated.peer_mtu and not dry_run:
+            raise CoreInputError(
+                "Peer MTU is preview-only; applying this plan is disabled.",
+                hint="Run fleet import --dry-run; no route changes are supported yet.",
+            )
         labels = server_labels(registry, [*intent_server_refs(current), *intent_server_refs(updated)])
     except CoreInputError as exc:
         fail(str(exc), hint=exc.hint, hint_type="user")
@@ -200,7 +205,10 @@ def _import(source: str, *, dry_run: bool, yes: bool, forget_unreachable: bool, 
             text="Dry run",
         )
         if not is_json_mode():
-            info(t("fleet_import.dry_run", file=source))
+            if updated.peer_mtu:
+                info("Peer MTU is preview-only. No settings changed; real apply is disabled.")
+            else:
+                info(t("fleet_import.dry_run", file=source))
         return
     if not yes and not confirm(t("fleet_import.confirm"), default=False):
         raise typer.Exit(1)

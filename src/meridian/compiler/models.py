@@ -563,6 +563,19 @@ class ControlUserPayload(CoreModel):
     creation_settings: UserCreationSettings | None = Field(default=None, exclude_if=lambda settings: settings is None)
 
 
+class PeerMtuPayload(CoreModel):
+    """Planned directional peer route; execution is intentionally disabled."""
+
+    kind: Literal["peer_mtu"] = "peer_mtu"
+    server_ref: ServerReferenceValue
+    peer_server_ref: ServerReferenceValue
+    source_address: IPAddressValue
+    peer_address: IPAddressValue
+    mtu: int = Field(ge=1280, le=1500)
+    advmss: int = Field(ge=1240, le=1460)
+    review_fingerprint: Sha256Hex
+
+
 class ServiceSettingsPayload(OwnerContactSettings, ResponseRuleSettings):
     kind: Literal["service_settings"] = "service_settings"
     profile_title: str
@@ -615,6 +628,7 @@ ResourcePayload: TypeAlias = Annotated[
     | NodeWorkloadPayload
     | ClientEndpointPayload
     | ControlUserPayload
+    | PeerMtuPayload
     | ServiceSettingsPayload,
     Field(discriminator="kind"),
 ]
