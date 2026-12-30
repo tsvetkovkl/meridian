@@ -12,7 +12,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 - Development-only `scripts/peer_mtu_install.py` previews or explicitly installs the reviewed standalone worker and inactive restore template. Verifies installed contents and the unit, refuses existing journals, foreign files and restore instances, and never changes routes, enables or starts services, or reloads systemd.
 
-- Read-only `meridian check SOURCE --mtu-to PEER --mtu-status` reports managed route ownership, current-boot drift, restoration and worker artifact integrity. It does not install or apply anything, create locks, probe TCP or claim service enablement.
+- Read-only `meridian check SOURCE --mtu-to PEER --mtu-status` reports managed route ownership, current-boot drift, restoration and worker artifact integrity. It verifies the effective restore unit's enablement and reports healthy committed or unmanaged states without false warnings. It does not install or apply anything, create locks, or probe TCP.
 
 - Internal detached peer-route worker and reproducible standalone bundle for staged commits, independent expiry, retirement and restoration after reboot. Restore requires the original review and successful DF probes; failures retain evidence, and stale timers cannot remove a later attempt. The internal undeployed journal format now records its attempt and deadline (version 2). No fleet mutation or TCP performance verification is enabled.
 

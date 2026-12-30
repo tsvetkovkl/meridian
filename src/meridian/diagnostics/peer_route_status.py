@@ -83,6 +83,22 @@ try:
     ).stdout
     if len(routes) > 65536:
         raise ValueError("Route evidence too large")
+    evidence = {"boot": boot, "record": record.decode("utf-8") if record is not None else None,
+                "routes": json.loads(routes), "bundle": digest(bundle), "unit": digest(unit)}
+    # Optional for compatibility with the DEV controller's ownership-only snapshot.
+    if len(sys.argv) == 3 and sys.argv[2] == "--restore-unit":
+        evidence["restore"] = None
+        if bundle is not None and unit is not None:
+            try:
+                result = subprocess.run(
+                    ["systemctl", "show", "netmtu-restore@" + peer + ".service", "--all",
+                     "--property=LoadState,FragmentPath,DropInPaths,UnitFileState,ActiveState,Job,NeedDaemonReload"],
+                    capture_output=True, text=True, timeout=5,
+                )
+                if result.returncode == 0 and len(result.stdout) <= 8192:
+                    evidence["restore"] = result.stdout
+            except (OSError, subprocess.SubprocessError, UnicodeError):
+                pass
     if fd is None:
         try:
             lock_path.lstat()
@@ -90,8 +106,7 @@ try:
             pass
         else:
             raise ValueError("Peer lock appeared during inspection")
-    print(json.dumps({"boot": boot, "record": record.decode("utf-8") if record is not None else None,
-                      "routes": json.loads(routes), "bundle": digest(bundle), "unit": digest(unit)}))
+    print(json.dumps(evidence))
 finally:
     if fd is not None:
         os.close(fd)
@@ -103,6 +118,47 @@ class ManagedRouteStatus:
     state: str
     detail: str
     worker: str
+    restore: str = "not checked"
+
+    @property
+    def healthy(self) -> bool:
+        """Only a verified route and its expected restore state constitute success."""
+        if self.state == "unmanaged":
+            return self.worker == "not installed" or (
+                self.worker == "artifact contents match" and self.restore == "disabled"
+            )
+        return self.state == "committed" and self.worker == "artifact contents match" and self.restore == "enabled"
+
+    @property
+    def inconclusive(self) -> bool:
+        return (
+            self.state in ("committed", "unmanaged")
+            and self.worker.startswith("artifact contents match")
+            and self.restore in ("unavailable", "not checked")
+        )
+
+
+def restore_unit_state(properties: str) -> str:
+    """Validate the effective inactive systemd unit, not just its on-disk template."""
+    if len(properties) > 8192:
+        raise ValueError("Oversized restore unit evidence.")
+    values: dict[str, str] = {}
+    for line in properties.splitlines():
+        key, separator, value = line.partition("=")
+        if not separator or key in values:
+            raise ValueError("Invalid restore unit evidence.")
+        values[key] = value
+    if (
+        values.get("LoadState") != "loaded"
+        or values.get("FragmentPath") != "/etc/systemd/system/netmtu-restore@.service"
+        or values.get("DropInPaths") != ""
+        or values.get("ActiveState") != "inactive"
+        or values.get("Job") not in ("", "0")
+        or values.get("NeedDaemonReload") != "no"
+        or values.get("UnitFileState") not in ("disabled", "enabled")
+    ):
+        raise ValueError("Restore unit is not the expected inactive, unmodified unit.")
+    return values["UnitFileState"]
 
 
 def managed_route_owner(fleet_id: str, source_ref: str, peer_ref: str) -> str:
@@ -121,7 +177,8 @@ def classify_status(
     if len(output) > 100_000:
         raise ValueError("Oversized peer route evidence.")
     raw = json.loads(output)
-    if not isinstance(raw, dict) or set(raw) != {"boot", "record", "routes", "bundle", "unit"}:
+    required = {"boot", "record", "routes", "bundle", "unit"}
+    if not isinstance(raw, dict) or set(raw) not in (required, required | {"restore"}):
         raise ValueError("Incomplete peer route evidence.")
     boot = raw["boot"]
     if not isinstance(boot, str) or not re.fullmatch(
@@ -131,41 +188,59 @@ def classify_status(
     for key in ("bundle", "unit"):
         if raw[key] is not None and (not isinstance(raw[key], str) or not re.fullmatch(r"[0-9a-f]{64}", raw[key])):
             raise ValueError("Invalid artifact evidence.")
+    restore = "not checked"
     if raw["bundle"] is None and raw["unit"] is None:
         worker = "not installed"
+        restore = "not installed"
     elif raw["bundle"] == bundle_hash and raw["unit"] == unit_hash:
         worker = "artifact contents match (service enablement not checked)"
+        if "restore" in raw:
+            worker = "artifact contents match"
+            properties = raw["restore"]
+            if properties is None:
+                restore = "unavailable"
+            elif not isinstance(properties, str):
+                raise ValueError("Invalid restore unit evidence.")
+            else:
+                try:
+                    restore = restore_unit_state(properties)
+                except ValueError:
+                    restore = "unverified"
     else:
         worker = "incomplete or different artifacts"
+
+    def result(state: str, detail: str) -> ManagedRouteStatus:
+        return ManagedRouteStatus(state, detail, worker, restore)
+
     routes = raw["routes"]
     if not isinstance(routes, list) or any(not isinstance(row, dict) for row in routes):
         raise ValueError("Invalid route evidence.")
     record = raw["record"]
     if record is None:
         if routes:
-            return ManagedRouteStatus("conflict", "Exact route exists without an ownership journal.", worker)
-        return ManagedRouteStatus("unmanaged", "No managed route and no exact host route.", worker)
+            return result("conflict", "Exact route exists without an ownership journal.")
+        return result("unmanaged", "No managed route and no exact host route.")
     if not isinstance(record, str):
         raise ValueError("Invalid journal evidence.")
     journal = PeerRouteJournal.decode(record.encode())
     if journal.owner_id != owner or journal.review.peer != peer or journal.review.source != source:
-        return ManagedRouteStatus("conflict", "Journal does not belong to this fleet and direction.", worker)
+        return result("conflict", "Journal does not belong to this fleet and direction.")
     route_state = journal.state(json.dumps(routes), boot)
     if route_state is PeerRouteState.CONFLICT:
-        return ManagedRouteStatus("conflict", "Exact route is foreign, changed or lacks current-boot ownership.", worker)
+        return result("conflict", "Exact route is foreign, changed or lacks current-boot ownership.")
     params = f"MTU {journal.review.mtu}, MSS {journal.review.advmss}"
     if journal.phase == "committed":
         if journal.boot_id != boot:
-            return ManagedRouteStatus("restore-pending", f"Committed intent from a previous boot; {params}.", worker)
+            return result("restore-pending", f"Committed intent from a previous boot; {params}.")
         if route_state is PeerRouteState.OWNED:
-            return ManagedRouteStatus("committed", f"Exact route matches current-boot committed ownership; {params}.", worker)
-        return ManagedRouteStatus("drift", "Committed exact route is missing in the current boot.", worker)
+            return result("committed", f"Exact route matches current-boot committed ownership; {params}.")
+        return result("drift", "Committed exact route is missing in the current boot.")
     if journal.phase == "failed":
-        return ManagedRouteStatus("failed", f"Restoration failed; exact route absent; {params}.", worker)
+        return result("failed", f"Restoration failed; exact route absent; {params}.")
     if journal.phase == "retiring":
-        return ManagedRouteStatus("retiring", f"Retirement pending; exact route {route_state.value}.", worker)
-    return ManagedRouteStatus(
-        "pending", f"{journal.phase.capitalize()} attempt; exact route {route_state.value}; rollback timer not checked.", worker
+        return result("retiring", f"Retirement pending; exact route {route_state.value}.")
+    return result(
+        "pending", f"{journal.phase.capitalize()} attempt; exact route {route_state.value}; rollback timer not checked."
     )
 
 
@@ -178,7 +253,7 @@ def check_peer_route_status(
     started = time.monotonic()
     source, peer = peer_ipv4(source), peer_ipv4(peer)
     try:
-        result = conn.run(shlex.join(("python3", "-I", "-c", REMOTE_STATUS, peer)), timeout=20)
+        result = conn.run(shlex.join(("python3", "-I", "-c", REMOTE_STATUS, peer, "--restore-unit")), timeout=25)
         if result.returncode != 0:
             raise ValueError("Remote observation failed.")
         status = classify_status(
@@ -192,13 +267,13 @@ def check_peer_route_status(
             "Check root SSH, Python 3, iproute2, and journal permissions; retry after any concurrent attempt.",
         )
     else:
-        verdict: VerificationStatus = (
-            "passed" if status.state == "unmanaged" and status.worker == "not installed"
-            else "warning"
-        )
+        verdict: VerificationStatus = "passed" if status.healthy else "skipped" if status.inconclusive else "warning"
+        detail = f"{peer}: {status.state.upper()}. {status.detail} Worker: {status.worker}."
+        if status.restore != "not installed":
+            detail += f" Boot restore: {status.restore}."
         evidence = finding(
             "PEER_MTU_STATUS", verdict,
-            f"{peer}: {status.state.upper()}. {status.detail} Worker: {status.worker}. No changes.",
+            detail + " No changes.",
             "" if verdict == "passed" else "Inspect the journal and service state before taking action; no apply enabled.",
         )
     return finish_check("peer_mtu_status", "Managed IPv4 peer route", [evidence], started)

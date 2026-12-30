@@ -38,6 +38,14 @@ def status(record: PeerRouteJournal | None = None, routes: list | None = None, *
     )
 
 
+def restore_properties(enabled: bool) -> str:
+    return (
+        "LoadState=loaded\nFragmentPath=/etc/systemd/system/netmtu-restore@.service\n"
+        "DropInPaths=\nActiveState=inactive\nJob=0\nNeedDaemonReload=no\n"
+        f"UnitFileState={'enabled' if enabled else 'disabled'}\n"
+    )
+
+
 class TestStatus(unittest.TestCase):
     def test_owner_is_directional_and_fleet_scoped(self):
         assert OWNER == managed_route_owner("fleet-one", "server-a", "server-b")
@@ -77,6 +85,66 @@ class TestStatus(unittest.TestCase):
         assert result.worker == "artifact contents match (service enablement not checked)"
         assert status(bundle=BUNDLE).worker == "incomplete or different artifacts"
         assert status(bundle="c" * 64, unit=UNIT).worker == "incomplete or different artifacts"
+
+    def test_verified_boot_enablement_matches_route_state(self):
+        for record, routes, enabled, healthy in (
+            (None, [], False, True),
+            (None, [], True, False),
+            (COMMITTED, [ROUTE], True, True),
+            (COMMITTED, [ROUTE], False, False),
+            (COMMITTED, [], True, False),
+            (INSTALLED, [ROUTE], True, False),
+            (None, [ROUTE], False, False),
+        ):
+            with self.subTest(record=record, routes=routes, enabled=enabled):
+                result = status(
+                    record, routes, bundle=BUNDLE, unit=UNIT, restore=restore_properties(enabled)
+                )
+                assert result.healthy is healthy
+                assert not result.inconclusive
+                assert result.restore == ("enabled" if enabled else "disabled")
+
+    def test_missing_restore_observation_is_inconclusive(self):
+        for record, routes in ((None, []), (COMMITTED, [ROUTE])):
+            for extra in ({}, {"restore": None}):
+                result = status(record, routes, bundle=BUNDLE, unit=UNIT, **extra)
+                assert not result.healthy and result.inconclusive
+        assert status().healthy
+        assert not status(COMMITTED, [ROUTE]).healthy
+
+    def test_restore_override_mask_or_stale_manager_cannot_pass(self):
+        for old, new in (
+            ("DropInPaths=", "DropInPaths=/tmp/override.conf"),
+            ("LoadState=loaded", "LoadState=masked"),
+            ("FragmentPath=/etc/systemd/system", "FragmentPath=/tmp"),
+            ("ActiveState=inactive", "ActiveState=activating"),
+            ("Job=0", "Job=42"),
+            ("NeedDaemonReload=no", "NeedDaemonReload=yes"),
+            ("UnitFileState=enabled", "UnitFileState=enabled-runtime"),
+        ):
+            with self.subTest(new=new):
+                result = status(
+                    COMMITTED, [ROUTE], bundle=BUNDLE, unit=UNIT,
+                    restore=restore_properties(True).replace(old, new),
+                )
+                assert result.restore == "unverified" and not result.healthy
+
+    def test_unit_evidence_never_overrides_artifact_or_boot_identity(self):
+        assert not status(
+            COMMITTED, [ROUTE], bundle="c" * 64, unit=UNIT, restore=restore_properties(True)
+        ).healthy
+        assert not status(
+            COMMITTED, boot=NEXT_BOOT, bundle=BUNDLE, unit=UNIT, restore=restore_properties(True)
+        ).healthy
+        assert not status(
+            replace(COMMITTED, owner_id="c" * 64), [ROUTE],
+            bundle=BUNDLE, unit=UNIT, restore=restore_properties(True),
+        ).healthy
+
+    def test_incomplete_or_duplicate_properties_never_pass(self):
+        for properties in ("UnitFileState=enabled", restore_properties(True) + "UnitFileState=enabled\n"):
+            result = status(COMMITTED, [ROUTE], bundle=BUNDLE, unit=UNIT, restore=properties)
+            assert result.restore == "unverified" and not result.healthy
 
     def test_malformed_evidence_never_means_absence(self):
         for invalid in ({"boot": "not a boot"}, {"record": "bad"}, {"routes": {}}, {"bundle": "bad"}):

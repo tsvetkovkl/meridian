@@ -16,7 +16,7 @@ from dataclasses import dataclass, replace
 from subprocess import CompletedProcess
 
 from meridian.diagnostics.mtu_probe import peer_ipv4
-from meridian.diagnostics.peer_route_status import REMOTE_STATUS, classify_status
+from meridian.diagnostics.peer_route_status import REMOTE_STATUS, classify_status, restore_unit_state
 from meridian.reconciler.peer_route_guard import PeerRouteState
 from meridian.reconciler.peer_route_journal import PeerRouteJournal
 from meridian.reconciler.peer_route_worker_bundle import worker_bundle
@@ -75,18 +75,7 @@ class PeerRouteControl:
             "systemctl", "show", self.unit, "--all", "--property=LoadState,FragmentPath,DropInPaths,"
             "UnitFileState,ActiveState,Job,NeedDaemonReload"
         ))
-        values = dict(line.split("=", 1) for line in properties.splitlines())
-        if (
-            values.get("LoadState") != "loaded"
-            or values.get("FragmentPath") != "/etc/systemd/system/netmtu-restore@.service"
-            or values.get("DropInPaths") != ""
-            or values.get("ActiveState") != "inactive"
-            or values.get("Job") not in ("", "0")
-            or values.get("NeedDaemonReload") != "no"
-            or values.get("UnitFileState") not in ("disabled", "enabled")
-        ):
-            raise ValueError("Restore unit is not the expected inactive, unmodified unit.")
-        return values["UnitFileState"]
+        return restore_unit_state(properties)
 
     def worker(self, action: str, *args: str) -> None:
         # The worker remains independent of SSH and keeps its own rollback.
