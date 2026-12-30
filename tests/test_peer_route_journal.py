@@ -17,6 +17,8 @@ PEER = "198.51.100.20"
 BOOT = "11111111-1111-1111-1111-111111111111"
 NEXT_BOOT = "22222222-2222-2222-2222-222222222222"
 OWNER = "a" * 64
+ATTEMPT = "1" * 32
+NEXT_ATTEMPT = "2" * 32
 REVIEW = PeerRouteReview(PEER, "198.51.100.10", "198.51.100.1", "eth0", 1500, 0, 1450, 1410)
 
 
@@ -57,7 +59,7 @@ class TestPeerRouteJournal(unittest.TestCase):
         self.locks = Path(self.temp.name) / "locks"
         self.state.mkdir(mode=0o700)
         self.locks.mkdir(mode=0o700)
-        self.prepared = PeerRouteJournal(OWNER, BOOT, "prepared", REVIEW)
+        self.prepared = PeerRouteJournal(OWNER, BOOT, "prepared", REVIEW, ATTEMPT, 100)
         self.installed = self.prepared.record_add_success(BOOT)
         self.committed = self.installed.commit(route(), BOOT)
 
@@ -97,17 +99,17 @@ class TestPeerRouteJournal(unittest.TestCase):
             self.committed.begin_retirement().removal_argv(route(), NEXT_BOOT)
 
     def test_restore_requires_committed_intent_and_fresh_review(self) -> None:
-        restored = self.committed.prepare_restore(snapshot(), NEXT_BOOT)
+        restored = self.committed.prepare_restore(snapshot(), NEXT_BOOT, NEXT_ATTEMPT, 200)
         assert restored.phase == "prepared"
         assert restored.boot_id == NEXT_BOOT
         assert restored.state(route(), NEXT_BOOT) is PeerRouteState.CONFLICT
         for evidence in (snapshot(interface_mtu=1492), snapshot(exact=route())):
             with self.assertRaises(RouteReviewRefused):
-                self.committed.prepare_restore(evidence, NEXT_BOOT)
+                self.committed.prepare_restore(evidence, NEXT_BOOT, NEXT_ATTEMPT, 200)
         with self.assertRaises(RouteReviewRefused):
-            self.installed.prepare_restore(snapshot(), NEXT_BOOT)
+            self.installed.prepare_restore(snapshot(), NEXT_BOOT, NEXT_ATTEMPT, 200)
         with self.assertRaises(RouteReviewRefused):
-            self.committed.begin_retirement().prepare_restore(snapshot(), NEXT_BOOT)
+            self.committed.begin_retirement().prepare_restore(snapshot(), NEXT_BOOT, NEXT_ATTEMPT, 200)
 
     def test_retirement_must_precede_removal(self) -> None:
         with self.assertRaises(RouteReviewRefused):

@@ -24,7 +24,7 @@ from meridian.diagnostics.mtu_probe import peer_ipv4
 from meridian.diagnostics.peer_route_review import PeerRouteReview, RouteReviewRefused
 from meridian.reconciler.peer_route_guard import GuardedPeerRoute, PeerRouteState
 
-Phase = Literal["prepared", "installed", "committed", "retiring"]
+Phase = Literal["prepared", "installed", "committed", "retiring", "failed"]
 _HEX = re.compile(r"[0-9a-f]{64}")
 _BOOT_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _MAX_RECORD = 8192
@@ -64,13 +64,24 @@ class PeerRouteJournal:
     boot_id: str
     phase: Phase
     review: PeerRouteReview
+    attempt_id: str
+    deadline_ns: int
+    restoring: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.owner_id, str) or not _HEX.fullmatch(self.owner_id):
             raise ValueError("Invalid peer route owner identity.")
         _boot(self.boot_id)
-        if self.phase not in ("prepared", "installed", "committed", "retiring"):
+        if not isinstance(self.attempt_id, str) or not re.fullmatch(r"[0-9a-f]{32}", self.attempt_id):
+            raise ValueError("Invalid peer route attempt identity.")
+        if type(self.deadline_ns) is not int or self.deadline_ns <= 0 or type(self.restoring) is not bool:
+            raise ValueError("Invalid peer route attempt metadata.")
+        if self.phase not in ("prepared", "installed", "committed", "retiring", "failed"):
             raise ValueError("Invalid peer route journal phase.")
+        if (self.phase == "failed" and not self.restoring) or (
+            self.phase in ("committed", "retiring") and self.restoring
+        ):
+            raise ValueError("Invalid restoration phase.")
         _validate_review(self.review)
 
     def require_owner(self, owner_id: str) -> None:
@@ -83,7 +94,7 @@ class PeerRouteJournal:
         # invalidates kernel ownership even if an identical route reappears.
         fingerprint = (
             self.review.fingerprint
-            if _boot(boot_id) == self.boot_id and self.phase != "prepared"
+            if _boot(boot_id) == self.boot_id and self.phase in ("installed", "committed", "retiring")
             else None
         )
         return GuardedPeerRoute(self.review).state(exact_json, owner_fingerprint=fingerprint)
@@ -97,20 +108,32 @@ class PeerRouteJournal:
     def commit(self, exact_json: str, boot_id: str) -> PeerRouteJournal:
         if self.phase != "installed" or self.state(exact_json, boot_id) is not PeerRouteState.OWNED:
             raise RouteReviewRefused("Cannot commit an unverified peer route.")
-        return replace(self, phase="committed")
+        return replace(self, phase="committed", restoring=False)
 
-    def prepare_restore(self, fresh_snapshot: str, boot_id: str) -> PeerRouteJournal:
+    def prepare_restore(
+        self, fresh_snapshot: str, boot_id: str, attempt_id: str, deadline_ns: int
+    ) -> PeerRouteJournal:
         """Permit restoration only from committed intent and fresh absent-route evidence."""
-        if self.phase != "committed":
-            raise RouteReviewRefused("Only a committed peer route may be restored.")
+        if self.phase != "committed" or _boot(boot_id) == self.boot_id or attempt_id == self.attempt_id:
+            raise RouteReviewRefused("Only a committed peer route may be restored in a new boot and attempt.")
         GuardedPeerRoute(self.review).add_argv(fresh_snapshot, approved_fingerprint=self.review.fingerprint)
-        return replace(self, phase="prepared", boot_id=_boot(boot_id))
+        return replace(
+            self, phase="prepared", boot_id=_boot(boot_id), attempt_id=attempt_id, deadline_ns=deadline_ns, restoring=True
+        )
 
     def begin_retirement(self) -> PeerRouteJournal:
         """Disable restoration durably before attempting removal."""
         if self.phase != "committed":
             raise RouteReviewRefused("Only a committed route can begin retirement.")
         return replace(self, phase="retiring")
+
+    def restoration_failed(self, exact_json: str, boot_id: str) -> PeerRouteJournal:
+        if (
+            not self.restoring or self.phase not in ("prepared", "installed")
+            or self.state(exact_json, boot_id) is not PeerRouteState.ABSENT
+        ):
+            raise RouteReviewRefused("Cannot mark restoration failed without absent-route evidence.")
+        return replace(self, phase="failed")
 
     def removal_argv(self, exact_json: str, boot_id: str) -> tuple[str, ...] | None:
         if self.phase == "committed":
@@ -123,7 +146,7 @@ class PeerRouteJournal:
         )
 
     def encode(self) -> bytes:
-        document = {"version": 1, **asdict(self), "fingerprint": self.review.fingerprint}
+        document = {"version": 2, **asdict(self), "fingerprint": self.review.fingerprint}
         return (json.dumps(document, sort_keys=True) + "\n").encode()
 
     @classmethod
@@ -133,15 +156,19 @@ class PeerRouteJournal:
         raw = json.loads(data)
         if (
             not isinstance(raw, dict)
-            or set(raw) != {"version", "owner_id", "boot_id", "phase", "review", "fingerprint"}
+            or set(raw) != {"version", "owner_id", "boot_id", "phase", "review", "fingerprint",
+                            "attempt_id", "deadline_ns", "restoring"}
             or type(raw["version"]) is not int
-            or raw["version"] != 1
+            or raw["version"] != 2
             or not isinstance(raw["review"], dict)
         ):
             raise ValueError("Invalid peer route journal format.")
         try:
             review = PeerRouteReview(**raw["review"])
-            journal = cls(raw["owner_id"], raw["boot_id"], raw["phase"], review)
+            journal = cls(
+                raw["owner_id"], raw["boot_id"], raw["phase"], review,
+                raw["attempt_id"], raw["deadline_ns"], raw["restoring"],
+            )
         except (TypeError, ValueError) as exc:
             raise ValueError("Invalid peer route journal record.") from exc
         if raw["fingerprint"] != review.fingerprint:
@@ -204,7 +231,7 @@ class LockedPeerJournal:
         if journal.review.peer != self.peer:
             raise ValueError("Peer route journal belongs to another peer.")
         if expected is None:
-            if journal.phase != "prepared":
+            if journal.phase != "prepared" or journal.restoring:
                 raise RouteReviewRefused("New route journal must start prepared.")
         else:
             transitions = {
@@ -212,12 +239,27 @@ class LockedPeerJournal:
                 ("installed", "committed"),
                 ("committed", "prepared"),
                 ("committed", "retiring"),
+                ("prepared", "failed"),
+                ("installed", "failed"),
             }
             if (
                 journal.owner_id != expected.owner_id
                 or journal.review != expected.review
                 or (expected.phase, journal.phase) not in transitions
-                or (journal.boot_id != expected.boot_id and journal.phase != "prepared")
+                or (
+                    journal.phase == "prepared"
+                    and (journal.boot_id == expected.boot_id or journal.attempt_id == expected.attempt_id
+                         or not journal.restoring)
+                )
+                or (
+                    journal.phase != "prepared" and (
+                        journal.boot_id != expected.boot_id or journal.attempt_id != expected.attempt_id
+                        or journal.deadline_ns != expected.deadline_ns
+                    )
+                )
+                or (journal.phase == "failed" and not expected.restoring)
+                or (journal.phase not in ("prepared", "committed") and journal.restoring != expected.restoring)
+                or (journal.phase == "committed" and journal.restoring)
             ):
                 raise RouteReviewRefused("Invalid peer route journal transition.")
         fd, name = tempfile.mkstemp(prefix=".pending-", dir=self.path.parent)
