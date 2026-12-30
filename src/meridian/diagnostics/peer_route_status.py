@@ -24,11 +24,8 @@ if TYPE_CHECKING:
 # service changes, probes or route changes; even absent directories stay absent.
 # The same peer lock is opened read-only if present. If it appears during the
 # observation, discard the entire snapshot rather than infer absence.
-REMOTE_STATUS = r"""
+REMOTE_EVIDENCE = r"""
 import fcntl, hashlib, ipaddress, json, os, pathlib, stat, subprocess, sys
-if os.geteuid() != 0:
-    raise SystemExit("Root privileges required.")
-peer = str(ipaddress.IPv4Address(sys.argv[1]))
 def directory(path, private):
     try:
         info = path.lstat()
@@ -59,6 +56,40 @@ def digest(data):
 locks = pathlib.Path("/run/netmtu-locks")
 state = pathlib.Path("/var/lib/netmtu")
 installed = pathlib.Path("/usr/lib/netmtu")
+def collect_evidence(peer, include_restore):
+    record = read(state / (peer + ".json"), 8192, True) if directory(state, True) else None
+    bundle = read(installed / "worker.zip", 262144, False) if directory(installed, False) else None
+    unit = read(pathlib.Path("/etc/systemd/system/netmtu-restore@.service"), 16384, False)
+    boot = pathlib.Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    routes = subprocess.run(
+        ["ip", "-j", "-4", "route", "show", "table", "all", "exact", peer + "/32"],
+        check=True, capture_output=True, text=True, timeout=10,
+    ).stdout
+    if len(routes) > 65536:
+        raise ValueError("Route evidence too large")
+    evidence = {"boot": boot, "record": record.decode("utf-8") if record is not None else None,
+                "routes": json.loads(routes), "bundle": digest(bundle), "unit": digest(unit)}
+    # Optional for compatibility with the DEV controller's ownership-only snapshot.
+    if include_restore:
+        evidence["restore"] = None
+        if bundle is not None and unit is not None:
+            try:
+                result = subprocess.run(
+                    ["systemctl", "show", "netmtu-restore@" + peer + ".service", "--all",
+                     "--property=LoadState,FragmentPath,DropInPaths,UnitFileState,ActiveState,Job,NeedDaemonReload"],
+                    capture_output=True, text=True, timeout=5,
+                )
+                if result.returncode == 0 and len(result.stdout) <= 8192:
+                    evidence["restore"] = result.stdout
+            except (OSError, subprocess.SubprocessError, UnicodeError):
+                pass
+    return evidence
+"""
+
+REMOTE_STATUS = REMOTE_EVIDENCE + r"""
+if os.geteuid() != 0:
+    raise SystemExit("Root privileges required.")
+peer = str(ipaddress.IPv4Address(sys.argv[1]))
 lock_path = locks / peer
 fd = None
 try:
@@ -73,32 +104,7 @@ try:
                 or stat.S_IMODE(info.st_mode) != 0o600):
             raise ValueError("Unsafe managed lock")
         fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
-    record = read(state / (peer + ".json"), 8192, True) if directory(state, True) else None
-    bundle = read(installed / "worker.zip", 262144, False) if directory(installed, False) else None
-    unit = read(pathlib.Path("/etc/systemd/system/netmtu-restore@.service"), 16384, False)
-    boot = pathlib.Path("/proc/sys/kernel/random/boot_id").read_text().strip()
-    routes = subprocess.run(
-        ["ip", "-j", "-4", "route", "show", "table", "all", "exact", peer + "/32"],
-        check=True, capture_output=True, text=True, timeout=10,
-    ).stdout
-    if len(routes) > 65536:
-        raise ValueError("Route evidence too large")
-    evidence = {"boot": boot, "record": record.decode("utf-8") if record is not None else None,
-                "routes": json.loads(routes), "bundle": digest(bundle), "unit": digest(unit)}
-    # Optional for compatibility with the DEV controller's ownership-only snapshot.
-    if len(sys.argv) == 3 and sys.argv[2] == "--restore-unit":
-        evidence["restore"] = None
-        if bundle is not None and unit is not None:
-            try:
-                result = subprocess.run(
-                    ["systemctl", "show", "netmtu-restore@" + peer + ".service", "--all",
-                     "--property=LoadState,FragmentPath,DropInPaths,UnitFileState,ActiveState,Job,NeedDaemonReload"],
-                    capture_output=True, text=True, timeout=5,
-                )
-                if result.returncode == 0 and len(result.stdout) <= 8192:
-                    evidence["restore"] = result.stdout
-            except (OSError, subprocess.SubprocessError, UnicodeError):
-                pass
+    evidence = collect_evidence(peer, len(sys.argv) == 3 and sys.argv[2] == "--restore-unit")
     if fd is None:
         try:
             lock_path.lstat()

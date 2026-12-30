@@ -1,15 +1,12 @@
-"""Read-only preflight for retiring a saved peer MTU binding.
-
-No production retirement driver is registered. A future detached deletion worker
-must revalidate this exact evidence under the peer journal lock before disabling
-restoration or deleting anything.
-"""
+"""Read-only preflight and isolated, unregistered peer MTU retirement candidate."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 import shlex
+import time
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
@@ -17,6 +14,8 @@ from typing import TYPE_CHECKING, Literal
 from meridian.compiler.models import PeerMtuPayload, canonical_hash
 from meridian.diagnostics.peer_route_status import REMOTE_STATUS, classify_status, managed_route_owner
 from meridian.reconciler.peer_mtu_identity import peer_mtu_binding_payload
+from meridian.reconciler.peer_mtu_retirement_worker import REMOTE_RETIRE
+from meridian.reconciler.peer_route_control import Confirm
 from meridian.reconciler.peer_route_journal import PeerRouteJournal
 from meridian.reconciler.peer_route_worker_bundle import worker_bundle
 from meridian.reconciler.peer_route_worker_contract import RESTORE_UNIT
@@ -82,3 +81,45 @@ class PeerMtuRetirementObserver:
         ):
             raise ResourceReconcileError("Peer MTU retirement refused: saved MTU, MSS or review fingerprint differs.")
         return PeerMtuRetirementReview(payload, "reviewed", restore, canonical_hash(raw), record)
+
+
+class PeerMtuRetirementCandidate:
+    """Require bounded explicit confirmation, then recheck inside the detached lock."""
+
+    def __init__(
+        self, fleet_id: str, connection_for: Callable[[str], ServerConnection], confirm: Confirm,
+    ) -> None:
+        self.fleet_id = fleet_id
+        self.connection_for = connection_for
+        self.confirm = confirm
+        self.observer = PeerMtuRetirementObserver(fleet_id, connection_for)
+
+    def retire(self, binding: ManagedResourceBinding) -> None:
+        reviewed = self.observer.inspect(binding)
+        if reviewed.state == "absent":
+            return
+        started = time.monotonic()
+        if not self.confirm("RETIRE", 90) or time.monotonic() - started >= 90:
+            raise ResourceReconcileError("Peer MTU retirement not confirmed within the review window.")
+        payload = reviewed.payload
+        owner = managed_route_owner(self.fleet_id, payload.server_ref, payload.peer_server_ref)
+        command = shlex.join((
+            "systemd-run", "--wait", "--unit=netmtu-retire-" + uuid.uuid4().hex,
+            "--property=Type=oneshot", "--property=TimeoutStartSec=90s",
+            "/usr/bin/python3", "-I", "-c", REMOTE_RETIRE,
+            str(payload.peer_address), str(payload.source_address), str(payload.mtu),
+            owner, payload.review_fingerprint, reviewed.evidence_hash,
+            hashlib.sha256(worker_bundle()).hexdigest(), hashlib.sha256(RESTORE_UNIT.encode()).hexdigest(),
+        ))
+        try:
+            conn = self.connection_for(payload.server_ref)
+            result = conn.run(command, timeout=110, retries=1)
+            require_successful_evidence(binding.logical_id, result, "retire reviewed peer route")
+            if self.observer.inspect(binding).state != "absent":
+                raise ResourceReconcileError("Peer MTU retirement not verified.")
+        except Exception as exc:
+            # No automatic retry of a possibly completed remote mutation.
+            raise ResourceReconcileError(
+                "Peer MTU retirement interrupted or not verified; inspect before retrying.",
+                hint="The route may remain with boot restore disabled. Obtain a fresh retirement review.",
+            ) from exc

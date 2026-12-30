@@ -469,3 +469,202 @@ class TestPeerMtuRetirement(unittest.TestCase):
     def test_matching_receipt_is_durable_but_drift_has_no_identity(self):
         assert observe(evidence(COMMITTED, [ROUTE])).remote_id == REMOTE_ID
         assert not observe(evidence(COMMITTED, [ROUTE]), action(1400)).remote_id
+
+
+class TestPeerMtuRetirementCandidate(unittest.TestCase):
+    def setUp(self):
+        from meridian.reconciler.peer_mtu_retirement import PeerMtuRetirementCandidate
+
+        self.conn = MagicMock()
+        self.connect = MagicMock(return_value=self.conn)
+        self.confirm = MagicMock(return_value=True)
+        self.candidate = PeerMtuRetirementCandidate("fleet-one", self.connect, self.confirm)
+        self.binding = ManagedResourceBinding(
+            logical_id=action().resource.logical_id, resource_kind="peer_mtu",
+            server_ref="srv-exit", remote_id=REMOTE_ID,
+        )
+
+    def replies(self, *data):
+        self.conn.run.side_effect = [CompletedProcess([], 0, item, "") for item in data]
+
+    def test_absent_or_declined_never_mutates(self):
+        self.replies(evidence())
+        self.candidate.retire(self.binding)
+        self.confirm.assert_not_called()
+        self.confirm.return_value = False
+        self.replies(evidence(COMMITTED, [ROUTE]))
+        with self.assertRaises(ResourceReconcileError):
+            self.candidate.retire(self.binding)
+        assert self.conn.run.call_count == 2
+
+    def test_confirmed_once_and_verified_after(self):
+        from meridian.compiler.models import canonical_hash
+        from meridian.reconciler.peer_mtu_retirement_worker import REMOTE_RETIRE
+
+        before = evidence(COMMITTED, [ROUTE])
+        self.replies(before, "", evidence())
+        self.candidate.retire(self.binding)
+        self.confirm.assert_called_once_with("RETIRE", 90)
+        command = self.conn.run.call_args_list[1]
+        args = shlex.split(command.args[0])
+        assert args[:2] == ["systemd-run", "--wait"]
+        assert args[-9:] == [REMOTE_RETIRE, PEER, SOURCE, "1450", OWNER, REVIEW.fingerprint,
+                             canonical_hash(json.loads(before)), BUNDLE, UNIT]
+        assert command.kwargs["retries"] == 1
+        assert self.conn.run.call_count == 3
+
+    def test_late_confirmation_or_lost_result_never_retries(self):
+        before = evidence(COMMITTED, [ROUTE])
+        self.replies(before)
+        with patch("meridian.reconciler.peer_mtu_retirement.time.monotonic", side_effect=[0, 91]):
+            with self.assertRaises(ResourceReconcileError):
+                self.candidate.retire(self.binding)
+        assert self.conn.run.call_count == 1
+        self.conn.run.reset_mock()
+        self.conn.run.side_effect = [CompletedProcess([], 0, before, ""), OSError("lost result")]
+        with self.assertRaisesRegex(ResourceReconcileError, "inspect before retrying"):
+            self.candidate.retire(self.binding)
+        assert self.conn.run.call_count == 2
+
+    def test_success_exit_not_enough_if_route_remains(self):
+        before = evidence(COMMITTED, [ROUTE])
+        self.replies(before, "", before)
+        with self.assertRaises(ResourceReconcileError):
+            self.candidate.retire(self.binding)
+
+
+class TestDetachedRetirementGuard(unittest.TestCase):
+    def setUp(self):
+        from meridian.diagnostics.peer_route_status import REMOTE_EVIDENCE
+        from meridian.reconciler.peer_mtu_retirement_worker import RETIRE_GUARD, REMOTE_RETIRE
+
+        compile(REMOTE_RETIRE, "<retirement>", "exec")
+        self.scope = {}
+        exec(REMOTE_EVIDENCE + RETIRE_GUARD, self.scope)
+        self.collect = MagicMock()
+        self.run = MagicMock()
+        self.scope["collect_evidence"] = self.collect
+        self.scope["subprocess"] = MagicMock(run=self.run)
+        self.journal = MagicMock(peer=PEER)
+        self.journal.load.return_value = COMMITTED
+        self.retire = MagicMock(side_effect=lambda *_: setattr(self.journal.load, "return_value", None))
+
+    def invoke(self, approved=None):
+        from meridian.compiler.models import canonical_hash
+
+        self.scope["retire_reviewed"](
+            self.journal, OWNER, SOURCE, 1450, REVIEW.fingerprint,
+            canonical_hash(json.loads(approved or evidence(COMMITTED, [ROUTE]))), BUNDLE, UNIT, self.retire,
+        )
+
+    def set_evidence(self, *items):
+        self.collect.side_effect = [json.loads(item) for item in items]
+
+    def test_disable_then_retire_and_verify(self):
+        self.set_evidence(evidence(COMMITTED, [ROUTE]), evidence(COMMITTED, [ROUTE], restore=properties(False)),
+                          evidence())
+        self.invoke()
+        assert self.run.call_args.args[0] == ["systemctl", "disable", f"netmtu-restore@{PEER}.service"]
+        self.retire.assert_called_once_with(self.journal, OWNER)
+        assert self.collect.call_count == 3
+
+    def test_stale_any_evidence_never_disables_or_deletes(self):
+        for changed in (
+            evidence(replace(COMMITTED, attempt_id="2" * 32), [ROUTE]),
+            evidence(COMMITTED, [ROUTE], restore=properties(False)),
+            evidence(COMMITTED, boot="22222222-2222-2222-2222-222222222222"),
+            evidence(COMMITTED, [{**ROUTE, "metric": 42}]),
+            evidence(COMMITTED, [ROUTE], bundle="c" * 64),
+        ):
+            self.set_evidence(changed)
+            with self.assertRaises(ValueError):
+                self.invoke()
+        self.run.assert_not_called()
+        self.retire.assert_not_called()
+
+    def test_matching_hash_still_requires_owned_record_and_unit(self):
+        for record, data in (
+            (INSTALLED, evidence(INSTALLED, [ROUTE])),
+            (COMMITTED, evidence(COMMITTED, [{**ROUTE, "metric": 42}])),
+            (COMMITTED, evidence(COMMITTED, [ROUTE], restore=None)),
+            (replace(COMMITTED, owner_id="b" * 64), evidence(replace(COMMITTED, owner_id="b" * 64), [ROUTE])),
+        ):
+            self.journal.load.return_value = record
+            self.set_evidence(data)
+            with self.assertRaises(ValueError):
+                self.invoke(data)
+        self.run.assert_not_called()
+        self.retire.assert_not_called()
+
+    def test_disable_unverified_or_route_changed_no_delete(self):
+        for changed in (
+            evidence(COMMITTED, [ROUTE]),
+            evidence(COMMITTED, [{**ROUTE, "metric": 42}], restore=properties(False)),
+            evidence(COMMITTED, [ROUTE], restore=properties(False).replace("Job=0", "Job=23")),
+        ):
+            self.set_evidence(evidence(COMMITTED, [ROUTE]), changed)
+            with self.assertRaises(ValueError):
+                self.invoke()
+        self.retire.assert_not_called()
+
+    def test_already_disabled_can_finish_without_systemctl_mutation(self):
+        before = evidence(COMMITTED.begin_retirement(), [ROUTE], restore=properties(False))
+        self.journal.load.return_value = COMMITTED.begin_retirement()
+        self.set_evidence(before, before, evidence())
+        self.invoke(before)
+        self.run.assert_not_called()
+        self.retire.assert_called_once()
+
+    def test_real_journal_and_worker_under_shared_lock(self):
+        import fcntl
+        import os
+        import tempfile
+        from pathlib import Path
+
+        from meridian.compiler.models import canonical_hash
+        from meridian.reconciler import peer_route_worker as worker
+        from meridian.reconciler.peer_route_journal import locked_peer_journal
+
+        with tempfile.TemporaryDirectory() as temp:
+            state, locks = Path(temp) / "state", Path(temp) / "locks"
+            state.mkdir(mode=0o700)
+            locks.mkdir(mode=0o700)
+            with locked_peer_journal(state, locks, PEER, uid=os.geteuid()) as journal:
+                prepared = replace(INSTALLED, phase="prepared")
+                journal.save(prepared, expected=None)
+                journal.save(INSTALLED, expected=prepared)
+                journal.save(COMMITTED, expected=INSTALLED)
+                enabled, routes, events = True, [ROUTE], []
+
+                def collect(peer, include_restore):
+                    assert peer == PEER and include_restore
+                    # Another worker cannot take the same lock while reviewing or deleting.
+                    with (locks / peer).open("rb") as other:
+                        with self.assertRaises(BlockingIOError):
+                            fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    return json.loads(evidence(journal.load(), routes, restore=properties(enabled)))
+
+                def disable(*args, **kwargs):
+                    nonlocal enabled
+                    assert journal.load() == COMMITTED
+                    events.append("disable")
+                    enabled = False
+
+                def delete(argv):
+                    assert not enabled and journal.load().phase == "retiring"
+                    assert argv[:4] == ("ip", "-4", "route", "del")
+                    events.append("delete")
+                    routes.clear()
+                    return ""
+
+                self.scope["collect_evidence"] = collect
+                self.run.side_effect = disable
+                approved = canonical_hash(collect(PEER, True))
+                with (patch.object(worker, "boot_id", return_value=BOOT),
+                      patch.object(worker, "exact_routes", side_effect=lambda _: json.dumps(routes)),
+                      patch.object(worker, "checked", side_effect=delete)):
+                    self.scope["retire_reviewed"](
+                        journal, OWNER, SOURCE, 1450, REVIEW.fingerprint, approved, BUNDLE, UNIT, worker.retire
+                    )
+                assert journal.load() is None and not routes and not enabled
+                assert events == ["disable", "delete"]
