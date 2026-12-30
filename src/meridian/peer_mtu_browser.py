@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hmac
 import html
+import json
 import logging
 import secrets
 import threading
@@ -273,6 +274,7 @@ class MtuBrowserSession:
         self.running = False
         self.closed = False
         self.message = ""
+        self.direction: Direction | None = None
         self.reviewed: Review | None = None
         self.active_review: Review | None = None
         self.review_token = ""
@@ -306,46 +308,65 @@ class MtuBrowserSession:
         self.worker = threading.Thread(target=self._run, args=(work,), name="meridian-mtu-operation")
         self.worker.start()
 
-    def submit(self, fields: dict[str, str]) -> bool:
+    def submit(self, fields: dict[str, str]) -> str | None:
+        """Return a safe form error, or None after accepting the operation."""
         action = fields.get("action", "")
         with self.lock:
             if self.closed:
-                return False
+                return "Сеанс закрыт. Откройте панель через новый туннель."
             if action == "answer":
                 if (
                     self.prompt is None or time.monotonic() >= self.prompt.deadline
                     or not _same(fields.get("token", ""), self.prompt.token)
                     or fields.get("word") not in (self.prompt.word, "CANCEL")
                 ):
-                    return False
+                    return "Неверное или просроченное подтверждение. Проверьте текущий запрос."
                 self.answer = fields["word"] == self.prompt.word
                 self.prompt = None
                 self.lock.notify_all()
-                return True
+                return None
             if self.running:
-                return False
+                return "Операция уже выполняется. Дождитесь результата."
             if action == "apply":
                 if (
                     self.reviewed is None or time.monotonic() >= self.review_deadline
                     or not _same(fields.get("token", ""), self.review_token)
                     or fields.get("word") != "APPLY"
                 ):
-                    return False
+                    return "Неверное подтверждение APPLY или срок проверки истёк."
                 reviewed = self.reviewed
                 self.reviewed, self.review_token = None, ""
                 self.active_review = reviewed
                 self._start(lambda: self.backend.apply(reviewed, self.confirm))
-                return True
+                return None
             if action not in ("probe", "status", "add", "remove", "resume"):
-                return False
+                return "Неизвестное действие."
             try:
                 mtu = int(fields.get("mtu", ""))
             except ValueError:
-                return False
-            direction = Direction(fields.get("source", ""), fields.get("peer", ""), mtu)
+                return "MTU должен быть целым числом от 1280 до 1500."
+            if not 1280 <= mtu <= 1500:
+                return "MTU должен быть целым числом от 1280 до 1500."
+            if "direction" in fields:
+                try:
+                    pair = json.loads(fields["direction"])
+                except (ValueError, RecursionError):
+                    return "Выберите допустимое направление между серверами."
+                if (
+                    "source" in fields or "peer" in fields or not isinstance(pair, list)
+                    or len(pair) != 2 or not all(isinstance(ref, str) for ref in pair)
+                ):
+                    return "Выберите допустимое направление между серверами."
+                source, peer = pair
+            else:
+                source, peer = fields.get("source", ""), fields.get("peer", "")
             refs = {ref for ref, _label in self.servers}
-            if direction.source == direction.peer or not {direction.source, direction.peer} <= refs or not 1280 <= mtu <= 1500:
-                return False
+            if source == peer:
+                return "Источник и назначение должны быть разными серверами."
+            if not {source, peer} <= refs:
+                return "Выберите направление между серверами текущего флота."
+            direction = Direction(source, peer, mtu)
+            self.direction = direction
             self.reviewed, self.review_token = None, ""
             if action in ("probe", "status"):
                 self._start(lambda: self.backend.observe(direction, probe=action == "probe"))
@@ -358,7 +379,7 @@ class MtuBrowserSession:
                         self.review_deadline = time.monotonic() + 300
                     return "Проверка завершена. Настройки не изменены."
                 self._start(review)
-            return True
+            return None
 
     def confirm(self, word: str, seconds: float) -> bool:
         with self.lock:
@@ -385,12 +406,26 @@ class MtuBrowserSession:
         if worker is not None:
             worker.join()
 
-    def page(self) -> str:
+    def page(self, *, error: str = "") -> str:
         e = html.escape
         with self.lock:
             remaining = max(0, int(self.prompt.deadline - time.monotonic())) if self.prompt else 0
             refresh = '<meta http-equiv="refresh" content="2">' if self.running and not self.prompt else ""
-            options = "".join(f'<option value="{e(ref)}">{e(label)}</option>' for ref, label in self.servers)
+            pairs = [
+                (source, peer, f"{source_label} → {peer_label}")
+                for source, source_label in self.servers
+                for peer, peer_label in self.servers
+                if source != peer
+            ]
+            chosen = (self.direction.source, self.direction.peer) if self.direction else None
+            if pairs and not any((source, peer) == chosen for source, peer, _ in pairs):
+                chosen = pairs[0][:2]
+            mtu = self.direction.mtu if self.direction else 1450
+            options = "".join(
+                f'<option value="{e(json.dumps([source, peer]))}"'
+                f'{" selected" if (source, peer) == chosen else ""}>{e(label)}</option>'
+                for source, peer, label in pairs
+            )
             routes = "".join(f"<li>{e(route)}</li>" for route in self.routes) or "<li>Нет сохранённых маршрутов.</li>"
             controls = ""
             if self.prompt:
@@ -427,9 +462,8 @@ class MtuBrowserSession:
                     )
                 controls += (
                     '<section><h2>Направление</h2><form method="post">'
-                    f'<div class="fields"><label>Источник<select name="source">{options}</select></label>'
-                    f'<label>Назначение<select name="peer">{options}</select></label>'
-                    '<label>MTU, байт<input type="number" min="1280" max="1500" name="mtu" value="1450" required></label></div>'
+                    f'<div class="fields"><label>Источник → назначение<select name="direction" required>{options}</select></label>'
+                    f'<label>MTU, байт<input type="number" min="1280" max="1500" name="mtu" value="{mtu}" required></label></div>'
                     '<div class="actions"><button name="action" value="probe">Диагностика</button>'
                     '<button name="action" value="status" class="secondary">Статус</button>'
                     '<button name="action" value="add" class="secondary">Проверить установку</button>'
@@ -437,13 +471,14 @@ class MtuBrowserSession:
                     '<button name="action" value="resume" class="secondary">Возобновить план</button></div></form>'
                     '<p class="hint">MTU применяется только к выбранному IPv4-направлению. Повышение скорости не гарантируется.</p>'
                     '</section>'
-                )
+                ) if pairs else '<section><p>Для диагностики нужны как минимум два сервера.</p></section>'
+            alert = f'<section class="attention" role="alert">{e(error)}</section>' if error else ""
             return (
                 '<!doctype html><html lang="ru"><head><meta charset="utf-8">'
                 '<meta name="viewport" content="width=device-width,initial-scale=1">'
                 f'{refresh}<title>Meridian · MTU</title><style>{CSS}</style></head><body><main>'
                 '<p class="hint">Проверенные маршруты между серверами выбранного флота.</p>'
-                f'{controls}<section><h2>Сохранено в топологии</h2><ul>{routes}</ul>'
+                f'{alert}{controls}<section><h2>Сохранено в топологии</h2><ul>{routes}</ul>'
                 '<p class="hint">Фактическое состояние и восстановление проверяются кнопкой «Статус».</p></section>'
                 f'<section><h2>Результат</h2><pre aria-live="polite">{e(self.message or "Выберите направление и действие.")}</pre>'
                 '<a href="./">Обновить страницу</a></section>'
@@ -572,8 +607,9 @@ class LocalMtuHandler(BaseHTTPRequestHandler):
         except (OSError, UnicodeError, ValueError):
             self._reply(400)
             return
-        if not self.server.session.submit(fields):
-            self._reply(409, '<p>Запрос отклонён: неверное или устаревшее подтверждение, либо операция уже выполняется.</p><a href="./">Вернуться</a>')
+        error = self.server.session.submit(fields)
+        if error is not None:
+            self._reply(409, self.server.session.page(error=error))
             return
         self._reply(303, redirect=True)
 
