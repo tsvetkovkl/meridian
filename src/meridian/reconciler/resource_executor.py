@@ -321,17 +321,20 @@ def inspect_resource_plan(
     plan: ResourcePlan,
     cluster: ClusterConfig,
     drivers: ResourceDrivers,
+    *,
+    observe_peer_mtu: Observe | None = None,
 ) -> ResourceInspectionResult:
     """Observe every reviewed resource without writing state or mutating it."""
     stall = StallRetry()
     generation = inspection_generation(plan, cluster)
     inspections: list[ResourceInspection] = []
     for action in build_resource_actions(plan, generation):
-        if action.resource.payload.kind == "peer_mtu":
-            inspections.append(ResourceInspection(action=action, error="Peer MTU is preview-only; no route applied."))
-            continue
+        preview = action.resource.payload.kind == "peer_mtu"
         driver = drivers.get(action.resource.payload.kind)
-        if driver is None:
+        if preview and observe_peer_mtu is None:
+            inspections.append(ResourceInspection(action=action, error="Peer MTU observation is not configured."))
+            continue
+        if not preview and driver is None:
             inspections.append(
                 ResourceInspection(
                     action=action,
@@ -340,7 +343,13 @@ def inspect_resource_plan(
             )
             continue
         try:
-            observation = _retrying_observe(driver, stall, None)(action, _binding(action, cluster))
+            binding = _binding(action, cluster)
+            if preview:
+                assert observe_peer_mtu is not None
+                observation = stall.call(lambda: observe_peer_mtu(action, binding), None)
+            else:
+                assert driver is not None
+                observation = _retrying_observe(driver, stall, None)(action, binding)
         except UnboundDependencyError as exc:
             # Apply binds these dependencies first; until then this resource is a pending change.
             inspections.append(ResourceInspection(action=action, waiting_on=sorted(exc.logical_ids)))

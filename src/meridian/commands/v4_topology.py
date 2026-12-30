@@ -10,7 +10,7 @@ from meridian.commands._helpers import forget_unreachable_servers, require_inten
 from meridian.commands.apply_progress import apply_progress
 from meridian.commands.profile_plan import inspect_profile_plan
 from meridian.commands.profile_review import profile_review_paths, require_profile_backend
-from meridian.compiler.models import ServiceSettingsPayload
+from meridian.compiler.models import PeerMtuPayload, ServiceSettingsPayload
 from meridian.console import confirm, err_console, fail, ok, warn
 from meridian.core.apply import CompiledApplyPreview, build_compiled_apply_result
 from meridian.core.models import ErrorModel, OutputStatus, Summary
@@ -202,6 +202,9 @@ def run_v4_plan(
         if not any(item.logical_id == settings_id for item in observation_errors):
             observation_errors.append(CompiledPlanDriftResult(logical_id=settings_id, error=str(exc)))
     drifted = [item for item in inspection.inspections if not item.error and not item.converged]
+    warnings = [inspection.fence_warning] if inspection.fence_warning else []
+    if any(isinstance(resource.payload, PeerMtuPayload) for resource in resources):
+        warnings.append("Peer MTU is preview-only; applying this plan is disabled.")
     converged = (
         not observation_errors
         and inspection.converged
@@ -247,12 +250,16 @@ def run_v4_plan(
             summary=summary_text,
             exit_code=3 if observation_errors else exit_code,
             state_changes=state_changes,
-            warnings=[inspection.fence_warning] if inspection.fence_warning else [],
+            warnings=warnings,
             observation_errors=observation_errors,
             drifted_resources=[
                 CompiledPlanDriftResult(
                     logical_id=item.action.resource.logical_id,
-                    error=item.error,
+                    error=(
+                        " ".join(item.observation.mismatches)
+                        if isinstance(item.action.resource.payload, PeerMtuPayload) and item.observation is not None
+                        else item.error
+                    ),
                 )
                 for item in drifted
             ],
@@ -307,8 +314,19 @@ def run_v4_plan(
         err_console.print(f"\n  [bold]Topology[/bold] — {state}\n  [dim]{reviewed}[/dim]\n")
         for kind_name, count in sorted(counts.items()):
             err_console.print(f"  {kind_name}: {count}")
+        for item in inspection.inspections:
+            payload = item.action.resource.payload
+            if isinstance(payload, PeerMtuPayload) and item.converged:
+                err_console.print(
+                    f"  [green]preview match[/green] {escape(item.action.resource.logical_id)}"
+                    f" — MTU {payload.mtu}, MSS {payload.advmss}"
+                )
         for item in drifted:
             logical_id = escape(item.action.resource.logical_id)
+            if isinstance(item.action.resource.payload, PeerMtuPayload) and item.observation is not None:
+                detail = " ".join(item.observation.mismatches)
+                err_console.print(f"  [yellow]preview[/yellow] {logical_id} — {escape(detail)}")
+                continue
             if not item.waiting_on:
                 err_console.print(f"  [yellow]repair[/yellow] {logical_id}")
                 continue
@@ -323,7 +341,7 @@ def run_v4_plan(
             if adoption is not None and change == adoption.message:
                 continue  # Already disclosed before the resource review.
             err_console.print(f"  [yellow]state[/yellow] {escape(change)}")
-        if inspection.fence_warning:
-            err_console.print(f"\n  [warn]Apply will refuse:[/warn] {escape(inspection.fence_warning)}")
+        for warning in warnings:
+            err_console.print(f"\n  [warn]Apply will refuse:[/warn] {escape(warning)}")
         err_console.print()
     raise typer.Exit(3 if observation_errors else exit_code)

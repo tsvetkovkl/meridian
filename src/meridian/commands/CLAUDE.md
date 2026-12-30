@@ -1,5 +1,6 @@
 # commands — One module per subcommand
 ## Design decisions
+- Peer MTU plan output reports matches, differences and unavailable evidence separately, with an explicit preview-only apply refusal in text and JSON.
 - `check SOURCE --mtu-to PEER --mtu-status` inspects a saved IPv4 direction through privileged SSH, deriving a stable fleet-scoped owner; no installation or route changes. Fleet import previews `peer_mtu` declarations but rejects a real import before presentation changes, network checks or forgetting unreachable servers. No route mutation is supported at this stage.
 - `check --mtu-to` is a source-side check between saved fleet peers; `--mtu-preview` inspects a candidate route instead of sending size probes. Neither talks to the panel or applies settings.
 - `panel --tunnel --open` starts the browser only after the verified SSH proxy and owner status are ready; a browser failure does not close the tunnel.

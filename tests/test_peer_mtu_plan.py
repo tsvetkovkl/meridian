@@ -7,14 +7,15 @@ from unittest.mock import MagicMock
 import pytest
 from pydantic import ValidationError
 
+from meridian.cluster import ClusterConfig
 from meridian.compiler import compile_topology
 from meridian.compiler.errors import TopologyCompileError
 from meridian.compiler.models import DeploymentContract, DeploymentTarget, PeerMtuPayload
 from meridian.core.fleet_document import intent_changes, relabel_servers
 from meridian.core.setup import SetupDraft
 from meridian.core.topology import ControlPlaneIntent, SetupIntent
-from meridian.reconciler.resource_executor import execute_resource_plan
-from meridian.reconciler.resources import ResourceReconcileError
+from meridian.reconciler.resource_executor import execute_resource_plan, inspect_resource_plan
+from meridian.reconciler.resources import ResourceObservation, ResourceReconcileError
 from tests.support.topology import single_exit_intent
 
 REQUEST = {
@@ -123,3 +124,25 @@ def test_apply_refuses_before_fence_or_persistence() -> None:
     assert not cluster.mock_calls
     persist.assert_not_called()
     assert not fence.mock_calls
+
+
+def test_plan_observes_peer_mtu_without_registering_mutation_driver() -> None:
+    plan = compile_topology(_intent(REQUEST), deployment_contract=_contract())
+    cluster = ClusterConfig(fleet_id="fleet-one")
+    observation = ResourceObservation(exists=False, mismatches=["No route"])
+    observer = MagicMock(return_value=observation)
+    result = inspect_resource_plan(plan, cluster, {}, observe_peer_mtu=observer)
+    peer = next(row for row in result.inspections if row.action.resource.payload.kind == "peer_mtu")
+    observer.assert_called_once_with(peer.action, None)
+    assert peer.observation == observation
+    assert not peer.converged and not peer.error
+    assert not cluster.managed_bindings and not cluster.action_checkpoints and not cluster.pending_generation
+
+
+def test_plan_peer_mtu_unavailable_does_not_look_like_absent_route() -> None:
+    plan = compile_topology(_intent(REQUEST), deployment_contract=_contract())
+    cluster = ClusterConfig(fleet_id="fleet-one")
+    for callback in (None, MagicMock(side_effect=ResourceReconcileError("SSH unavailable"))):
+        result = inspect_resource_plan(plan, cluster, {}, observe_peer_mtu=callback)
+        peer = next(row for row in result.inspections if row.action.resource.payload.kind == "peer_mtu")
+        assert peer.error and peer.observation is None and not peer.converged

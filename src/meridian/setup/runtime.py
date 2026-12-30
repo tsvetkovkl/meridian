@@ -34,6 +34,7 @@ from meridian.people_adoption import (
 )
 from meridian.reconciler.control_service_driver import ControlServiceDriver, ControlServiceDriverContext
 from meridian.reconciler.fence import ApplyFence, local_fence_view
+from meridian.reconciler.peer_mtu_observer import PeerMtuObserver
 from meridian.reconciler.render_contract import RENDERER_CONTRACT
 from meridian.reconciler.resource_executor import (
     environment_after_apply_barrier,
@@ -262,7 +263,13 @@ class SetupRuntime:
                 bootstrap=lambda _action: _inspection_bootstrap_error(),
             ),
         )
-        inspection = inspect_resource_plan(review.plan, shadow, drivers)
+        if any(resource.payload.kind == "peer_mtu" for resource in review.plan.resources):
+            inspection = inspect_resource_plan(
+                review.plan, shadow, drivers,
+                observe_peer_mtu=PeerMtuObserver(cluster.fleet_id or "", connections.__getitem__).observe,
+            )
+        else:
+            inspection = inspect_resource_plan(review.plan, shadow, drivers)
         fence = self._fence_factory(control_connection, cluster, review)
         fence_warning = fence.check(local_fence_view(cluster)) if fence is not None else ""
         return inspection.model_copy(update={"review_hash": review.review_hash, "fence_warning": fence_warning})
