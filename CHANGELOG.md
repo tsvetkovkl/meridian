@@ -8,6 +8,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Development-only `scripts/peer_mtu_manage.py` adds a bounded interactive route commit, verified boot restore activation and explicit retirement. Failed or declined stages retain their independent rollback; ambiguous results require observation. The installed worker bundle and fleet apply restrictions are unchanged.
+
 - Development-only `scripts/peer_mtu_install.py` previews or explicitly installs the reviewed standalone worker and inactive restore template. Verifies installed contents and the unit, refuses existing journals, foreign files and restore instances, and never changes routes, enables or starts services, or reloads systemd.
 
 - Read-only `meridian check SOURCE --mtu-to PEER --mtu-status` reports managed route ownership, current-boot drift, restoration and worker artifact integrity. It does not install or apply anything, create locks, probe TCP or claim service enablement.
