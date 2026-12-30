@@ -1,7 +1,7 @@
 """Unregistered peer-MTU apply candidate, requiring explicit bounded confirmation.
 
 Fleet import and topology apply still refuse peer_mtu. Only the existing detached
-worker may change a route; this adapter does not install artifacts or retire routes.
+worker may change a route; first-install only publishes inactive artifacts. Retirement is not wired.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from meridian.compiler.models import PeerMtuPayload
 from meridian.diagnostics.peer_route_status import managed_route_owner
+from meridian.reconciler.peer_mtu_install_adapter import PeerMtuWorkerInstaller
 from meridian.reconciler.peer_mtu_observer import PeerMtuObserver
 from meridian.reconciler.peer_route_control import Confirm, PeerRouteControl
 from meridian.reconciler.resources import (
@@ -52,6 +53,11 @@ class PeerMtuApplyCandidate:
         preflight = self.observer.inspect(action, binding)
         if preflight.next_step == "already-committed" and observation_converges(action, preflight.observation):
             return ResourceApplyReceipt(remote_id=owner)
+        if preflight.next_step == "install-worker":
+            # Only a fresh absent-route review can authorize first-install. Do not
+            # stage on the basis of installer stdout: re-read hashes, unit and review.
+            PeerMtuWorkerInstaller(self.connection_for(payload.server_ref)).install()
+            preflight = self.observer.inspect(action, binding)
         if preflight.next_step != "stage":
             raise ResourceReconcileError(
                 "Peer MTU stage refused: " + " ".join(preflight.observation.mismatches),

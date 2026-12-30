@@ -194,7 +194,7 @@ class TestPeerMtuApplyCandidate(unittest.TestCase):
             (evidence(), snapshot(exact=[ROUTE])),
             (evidence(), snapshot(matching=[{"dst": "default", "gateway": "198.51.100.1",
                                              "dev": "eth0", "metric": 200}])),
-            (evidence(bundle=None, unit=None, restore=None), snapshot()),
+            (evidence(bundle=None, unit=None, restore=None), snapshot(exact=[ROUTE])),
             (evidence(routes=[ROUTE]),),
             (evidence(INSTALLED, [ROUTE]),),
             (evidence(COMMITTED, [ROUTE], restore=properties(False)),),
@@ -266,6 +266,42 @@ class TestPeerMtuApplyCandidate(unittest.TestCase):
             with self.assertRaises(ResourceReconcileError):
                 self.candidate.apply(action(), None)
             control.return_value.apply.assert_called_once()
+
+    def test_install_then_stage_requires_fresh_matching_evidence(self):
+        for recheck in (
+            (evidence(), snapshot()),
+            (evidence(), snapshot(exact=[ROUTE])),
+            (evidence(routes=[ROUTE]),),
+            (evidence(bundle=None, unit=None, restore=None), snapshot()),
+            (evidence(restore=None),),
+        ):
+            self.replies(evidence(bundle=None, unit=None, restore=None), snapshot(), *recheck,
+                         evidence(COMMITTED, [ROUTE]))
+            with (
+                patch("meridian.reconciler.peer_mtu_candidate.PeerMtuWorkerInstaller") as installer,
+                patch("meridian.reconciler.peer_mtu_candidate.PeerRouteControl") as control,
+            ):
+                control.return_value.apply.return_value = True
+                if recheck == (evidence(), snapshot()):
+                    assert self.candidate.apply(action(), None).remote_id == OWNER
+                    control.return_value.apply.assert_called_once_with(1450, REVIEW.fingerprint, self.confirm)
+                else:
+                    with self.assertRaises(ResourceReconcileError):
+                        self.candidate.apply(action(), None)
+                    control.assert_not_called()
+                installer.assert_called_once_with(self.conn)
+                installer.return_value.install.assert_called_once_with()
+
+    def test_install_failure_never_stages(self):
+        self.replies(evidence(bundle=None, unit=None, restore=None), snapshot())
+        with (
+            patch("meridian.reconciler.peer_mtu_candidate.PeerMtuWorkerInstaller") as installer,
+            patch("meridian.reconciler.peer_mtu_candidate.PeerRouteControl") as control,
+        ):
+            installer.return_value.install.side_effect = ResourceReconcileError("incomplete installation")
+            with self.assertRaises(ResourceReconcileError):
+                self.candidate.apply(action(), None)
+            control.assert_not_called()
 
     def test_real_controller_over_fake_ssh(self):
         # Include the real controller and its timer/commit checks, but never run SSH.
