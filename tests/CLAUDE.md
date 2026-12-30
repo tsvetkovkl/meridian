@@ -7,6 +7,7 @@
 - PWA and console tests use Node with the shared DOM/fetch/storage boundary. Real browser E2E, Docker system lab and VM providers remain opt-in.
 - Pinned Xray/Mihomo/sing-box tests exercise actual delivered documents when configured; local runs may skip missing runtimes.
 ## What's done well
+- Peer MTU retirement tests cover saved identity round trips, source-only connections, invalid/foreign bindings, exact absence, pending and conflicting routes, fingerprint/MTU drift, unavailable SSH, disabled restore evidence and review hashes that change with boot/attempt/route/restore state. Compiler and temporary receipt bindings must preserve the same directional identity.
 - Peer MTU candidate tests exercise the actual staged controller through fake SSH; declined or lost commit responses never enable restoration or replay a mutation, and a binding without its ownership journal refuses recreation. First-install transport tests verify the exact binary payload and reject incomplete receipts; installation must be followed by fresh route evidence before staging.
 - Adoption tests prove loading writes nothing, confirmed forgetting differs from retirement, saved cut-offs survive, and a lost creation reply resumes without rotating keys.
 - Scope matrices use runnable `ROUTE_SAMPLES`; every handler's actual request exercises its cataloged permissions.

@@ -565,6 +565,7 @@ def _binding_from_receipt(
         generation=action.generation,
         remote_id=receipt.remote_id,
         desired_hash=action.expected_hash,
+        server_ref=str(getattr(action.resource.payload, "server_ref", "") or ""),
     )
 
 

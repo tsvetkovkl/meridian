@@ -14,8 +14,9 @@ from meridian.compiler.models import DeploymentContract, DeploymentTarget, PeerM
 from meridian.core.fleet_document import intent_changes, relabel_servers
 from meridian.core.setup import SetupDraft
 from meridian.core.topology import ControlPlaneIntent, SetupIntent
-from meridian.reconciler.resource_executor import execute_resource_plan, inspect_resource_plan
-from meridian.reconciler.resources import ResourceObservation, ResourceReconcileError
+from meridian.reconciler.peer_mtu_identity import peer_mtu_binding_payload, peer_mtu_logical_id, peer_mtu_remote_id
+from meridian.reconciler.resource_executor import _binding_from_receipt, execute_resource_plan, inspect_resource_plan
+from meridian.reconciler.resources import ResourceApplyReceipt, ResourceObservation, ResourceReconcileError
 from tests.support.topology import single_exit_intent
 
 REQUEST = {
@@ -57,6 +58,7 @@ def test_peer_mtu_compiles_direction_and_roundtrips() -> None:
     assert len(routes) == 1
     route = routes[0]
     assert isinstance(route.payload, PeerMtuPayload)
+    assert route.logical_id == peer_mtu_logical_id(route.payload)
     assert route.payload.server_ref == "srv-exit"
     assert route.payload.peer_server_ref == "srv-control"
     assert route.payload.source_address == "198.51.100.2"
@@ -146,3 +148,18 @@ def test_plan_peer_mtu_unavailable_does_not_look_like_absent_route() -> None:
         result = inspect_resource_plan(plan, cluster, {}, observe_peer_mtu=callback)
         peer = next(row for row in result.inspections if row.action.resource.payload.kind == "peer_mtu")
         assert peer.error and peer.observation is None and not peer.converged
+
+
+def test_peer_mtu_post_apply_receipt_preserves_source_for_observation() -> None:
+    plan = compile_topology(_intent(REQUEST), deployment_contract=_contract())
+    cluster = ClusterConfig(fleet_id="fleet-one")
+    result = inspect_resource_plan(plan, cluster, {}, observe_peer_mtu=MagicMock(
+        return_value=ResourceObservation(exists=False)
+    ))
+    action = next(row.action for row in result.inspections if row.action.resource.payload.kind == "peer_mtu")
+    payload = action.resource.payload
+    assert isinstance(payload, PeerMtuPayload)
+    receipt = ResourceApplyReceipt(remote_id=peer_mtu_remote_id("fleet-one", payload))
+    binding = _binding_from_receipt(action, None, receipt)
+    assert binding is not None and binding.server_ref == payload.server_ref
+    assert peer_mtu_binding_payload("fleet-one", binding) == payload

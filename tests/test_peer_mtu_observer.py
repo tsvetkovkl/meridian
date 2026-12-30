@@ -15,6 +15,7 @@ from meridian.compiler.models import PeerMtuPayload, make_resource
 from meridian.diagnostics.peer_route_review import review_peer_route
 from meridian.diagnostics.peer_route_status import managed_route_owner
 from meridian.reconciler.peer_mtu_candidate import PeerMtuApplyCandidate
+from meridian.reconciler.peer_mtu_identity import peer_mtu_binding_payload, peer_mtu_logical_id, peer_mtu_remote_id
 from meridian.reconciler.peer_mtu_observer import PeerMtuObserver
 from meridian.reconciler.peer_route_journal import PeerRouteJournal
 from meridian.reconciler.peer_route_worker_bundle import worker_bundle
@@ -56,18 +57,19 @@ COMMITTED = INSTALLED.commit(json.dumps([ROUTE]), BOOT)
 
 
 def action(mtu=1450, fingerprint=REVIEW.fingerprint) -> ResourceAction:
-    resource = make_resource(
-        "peer-mtu:example",
-        PeerMtuPayload(
-            server_ref="srv-exit", peer_server_ref="srv-control", source_address=SOURCE,
-            peer_address=PEER, mtu=mtu, advmss=mtu - 40, review_fingerprint=fingerprint,
-        ),
+    payload = PeerMtuPayload(
+        server_ref="srv-exit", peer_server_ref="srv-control", source_address=SOURCE,
+        peer_address=PEER, mtu=mtu, advmss=mtu - 40, review_fingerprint=fingerprint,
     )
+    resource = make_resource(peer_mtu_logical_id(payload), payload)
     plan_hash = "a" * 64
     return ResourceAction(
         resource=resource, generation=1, plan_hash=plan_hash, expected_hash=resource.desired_hash,
         idempotency_key=resource_idempotency_key(plan_hash=plan_hash, generation=1, resource=resource),
     )
+
+
+REMOTE_ID = peer_mtu_remote_id("fleet-one", action().resource.payload)
 
 
 def properties(enabled: bool) -> str:
@@ -223,7 +225,7 @@ class TestPeerMtuApplyCandidate(unittest.TestCase):
         reviewed = action()
         binding = ManagedResourceBinding(
             logical_id=reviewed.resource.logical_id, resource_kind="peer_mtu",
-            server_ref="srv-exit", remote_id=OWNER,
+            server_ref="srv-exit", remote_id=REMOTE_ID,
         )
         self.replies(evidence(), snapshot())
         with patch("meridian.reconciler.peer_mtu_candidate.PeerRouteControl") as control:
@@ -234,7 +236,7 @@ class TestPeerMtuApplyCandidate(unittest.TestCase):
     def test_already_committed_never_stages(self):
         self.replies(evidence(COMMITTED, [ROUTE]))
         with patch("meridian.reconciler.peer_mtu_candidate.PeerRouteControl") as control:
-            assert self.candidate.apply(action(), None).remote_id == OWNER
+            assert self.candidate.apply(action(), None).remote_id == REMOTE_ID
             control.assert_not_called()
         self.confirm.assert_not_called()
 
@@ -242,7 +244,7 @@ class TestPeerMtuApplyCandidate(unittest.TestCase):
         self.replies(evidence(), snapshot(), evidence(COMMITTED, [ROUTE]))
         with patch("meridian.reconciler.peer_mtu_candidate.PeerRouteControl") as control:
             control.return_value.apply.return_value = True
-            assert self.candidate.apply(action(), None).remote_id == OWNER
+            assert self.candidate.apply(action(), None).remote_id == REMOTE_ID
             control.return_value.apply.assert_called_once_with(1450, REVIEW.fingerprint, self.confirm)
             assert self.conn.run.call_count == 3
 
@@ -283,7 +285,7 @@ class TestPeerMtuApplyCandidate(unittest.TestCase):
             ):
                 control.return_value.apply.return_value = True
                 if recheck == (evidence(), snapshot()):
-                    assert self.candidate.apply(action(), None).remote_id == OWNER
+                    assert self.candidate.apply(action(), None).remote_id == REMOTE_ID
                     control.return_value.apply.assert_called_once_with(1450, REVIEW.fingerprint, self.confirm)
                 else:
                     with self.assertRaises(ResourceReconcileError):
@@ -351,7 +353,7 @@ class TestPeerMtuApplyCandidate(unittest.TestCase):
             self.confirm.reset_mock()
             self.confirm.return_value = scenario != "decline"
             if scenario == "commit":
-                assert self.candidate.apply(action(), None).remote_id == OWNER
+                assert self.candidate.apply(action(), None).remote_id == REMOTE_ID
                 assert mutations == ["stage", "commit", "enable"]
                 assert enabled
             else:
@@ -362,3 +364,108 @@ class TestPeerMtuApplyCandidate(unittest.TestCase):
             assert self.confirm.call_count == 1
             assert self.confirm.call_args.args[0] == "COMMIT"
             assert 0 < self.confirm.call_args.args[1] <= 90
+
+
+class TestPeerMtuRetirement(unittest.TestCase):
+    def setUp(self):
+        from meridian.reconciler.peer_mtu_retirement import PeerMtuRetirementObserver
+
+        self.conn = MagicMock()
+        self.connect = MagicMock(return_value=self.conn)
+        self.observer = PeerMtuRetirementObserver("fleet-one", self.connect)
+        self.binding = ManagedResourceBinding(
+            logical_id=action().resource.logical_id, resource_kind="peer_mtu",
+            server_ref="srv-exit", remote_id=REMOTE_ID,
+        )
+
+    def inspect(self, data, *, code=0):
+        self.conn.run.return_value = CompletedProcess([], code, data, "")
+        return self.observer.inspect(self.binding)
+
+    def test_binding_roundtrip_and_source_only_connection(self):
+        assert peer_mtu_binding_payload("fleet-one", self.binding) == action().resource.payload
+        review = self.inspect(evidence(COMMITTED, [ROUTE]))
+        assert review.state == "reviewed"
+        assert review.restore == "enabled"
+        assert review.journal == COMMITTED
+        assert review.payload == action().resource.payload
+        self.connect.assert_called_once_with("srv-exit")
+        self.conn.run.assert_called_once()
+        assert shlex.split(self.conn.run.call_args.args[0])[-2:] == [PEER, "--restore-unit"]
+
+    def test_invalid_identity_refused_before_ssh(self):
+        for binding in (
+            replace(self.binding, remote_id=OWNER),
+            replace(self.binding, remote_id=REMOTE_ID + " "),
+            replace(self.binding, remote_id=REMOTE_ID.replace('"version":1', '"version":2')),
+            replace(self.binding, remote_id=REMOTE_ID.replace('"advmss":1410', '"advmss":1400')),
+            replace(self.binding, remote_id=REMOTE_ID.replace(PEER, SOURCE)),
+            replace(self.binding, remote_id=REMOTE_ID.replace(PEER, "::1")),
+            replace(self.binding, logical_id="peer-mtu:other"),
+            replace(self.binding, server_ref="srv-other"),
+            replace(self.binding, resource_kind="server_baseline"),
+        ):
+            with self.assertRaises(ResourceReconcileError):
+                self.observer.inspect(binding)
+        with self.assertRaises(ResourceReconcileError):
+            peer_mtu_binding_payload("other-fleet", self.binding)
+        self.connect.assert_not_called()
+
+    def test_absence_requires_verified_disabled_restore(self):
+        review = self.inspect(evidence())
+        assert review.state == "absent" and review.journal is None
+        for data in (
+            evidence(restore=properties(True)),
+            evidence(restore=None),
+            evidence(bundle=None, unit=None, restore=None),
+            evidence(routes=[ROUTE]),
+        ):
+            with self.assertRaises(ResourceReconcileError):
+                self.inspect(data)
+
+    def test_conflicts_pending_and_changed_review_refused(self):
+        for data in (
+            evidence(replace(COMMITTED, owner_id="b" * 64), [ROUTE]),
+            evidence(COMMITTED, [{**ROUTE, "metric": 42}]),
+            evidence(INSTALLED, [ROUTE]),
+            evidence(COMMITTED, [ROUTE], bundle="c" * 64),
+            evidence(COMMITTED, [ROUTE], restore=None),
+            evidence(COMMITTED, [ROUTE], restore=properties(True).replace("DropInPaths=", "DropInPaths=/other")),
+        ):
+            with self.assertRaises(ResourceReconcileError):
+                self.inspect(data)
+        old = self.binding
+        self.binding = replace(old, remote_id=peer_mtu_remote_id("fleet-one", action(1400).resource.payload))
+        with self.assertRaisesRegex(ResourceReconcileError, "MTU, MSS or review"):
+            self.inspect(evidence(COMMITTED, [ROUTE]))
+        self.binding = replace(old, remote_id=peer_mtu_remote_id(
+            "fleet-one", action(fingerprint="b" * 64).resource.payload
+        ))
+        with self.assertRaisesRegex(ResourceReconcileError, "MTU, MSS or review"):
+            self.inspect(evidence(COMMITTED, [ROUTE]))
+
+    def test_evidence_pins_attempt_boot_unit_and_route_state(self):
+        base = self.inspect(evidence(COMMITTED, [ROUTE]))
+        for data in (
+            evidence(replace(COMMITTED, attempt_id="2" * 32), [ROUTE]),
+            evidence(COMMITTED, [ROUTE], restore=properties(False)),
+            evidence(COMMITTED),
+            evidence(COMMITTED, boot="22222222-2222-2222-2222-222222222222"),
+            evidence(COMMITTED.begin_retirement(), [ROUTE], restore=properties(False)),
+        ):
+            review = self.inspect(data)
+            assert review.state == "reviewed" and review.evidence_hash != base.evidence_hash
+        assert self.inspect(evidence(COMMITTED, [ROUTE])).evidence_hash == base.evidence_hash
+
+    def test_unavailable_or_invalid_evidence_is_never_absent(self):
+        for data, code in (("", 255), ("not JSON", 0), ("{}", 0)):
+            with self.assertRaises(ResourceReconcileError):
+                self.inspect(data, code=code)
+        self.conn.run.side_effect = OSError("SSH unavailable")
+        with self.assertRaisesRegex(ResourceReconcileError, "evidence unavailable"):
+            self.observer.inspect(self.binding)
+
+
+    def test_matching_receipt_is_durable_but_drift_has_no_identity(self):
+        assert observe(evidence(COMMITTED, [ROUTE])).remote_id == REMOTE_ID
+        assert not observe(evidence(COMMITTED, [ROUTE]), action(1400)).remote_id

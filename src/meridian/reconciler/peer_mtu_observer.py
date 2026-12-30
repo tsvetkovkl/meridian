@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Literal
 from meridian.compiler.models import PeerMtuPayload, canonical_hash
 from meridian.diagnostics.peer_route_review import RouteReviewRefused, review_peer_route, route_snapshot_command
 from meridian.diagnostics.peer_route_status import REMOTE_STATUS, classify_status, managed_route_owner
+from meridian.reconciler.peer_mtu_identity import peer_mtu_binding_payload, peer_mtu_logical_id, peer_mtu_remote_id
 from meridian.reconciler.peer_route_journal import PeerRouteJournal
 from meridian.reconciler.peer_route_worker_bundle import worker_bundle
 from meridian.reconciler.peer_route_worker_contract import RESTORE_UNIT
@@ -54,15 +55,14 @@ class PeerMtuObserver:
         payload = payload_of(action, PeerMtuPayload)
         source, peer = str(payload.source_address), str(payload.peer_address)
         owner = managed_route_owner(self.fleet_id, payload.server_ref, payload.peer_server_ref)
-        if binding is not None and (
-            binding.logical_id != action.resource.logical_id
-            or binding.resource_kind != "peer_mtu"
-            or binding.server_ref != payload.server_ref
-            or binding.remote_id != owner
-        ):
-            raise ResourceReconcileError("Saved peer MTU binding does not match the reviewed directional owner.")
-        if payload.advmss != payload.mtu - 40:
-            raise ResourceReconcileError("Reviewed peer MTU and MSS are inconsistent.")
+        try:
+            remote_id = peer_mtu_remote_id(self.fleet_id, payload)
+        except ValueError as exc:
+            raise ResourceReconcileError("Reviewed peer MTU identity is invalid.") from exc
+        if action.resource.logical_id != peer_mtu_logical_id(payload):
+            raise ResourceReconcileError("Reviewed peer MTU logical identity is invalid.")
+        if binding is not None and peer_mtu_binding_payload(self.fleet_id, binding) != payload:
+            raise ResourceReconcileError("Saved peer MTU binding does not match the reviewed directional identity.")
         conn = self.connection_for(payload.server_ref)
         observed = conn.run(
             shlex.join(("python3", "-I", "-c", REMOTE_STATUS, peer, "--restore-unit")), timeout=25,
@@ -135,7 +135,7 @@ class PeerMtuObserver:
             observation=ResourceObservation(
                 exists=status.state != "unmanaged",
                 observed_hash=action.expected_hash if matches else canonical_hash(projection),
-                remote_id=owner if record is not None else "",
+                remote_id=remote_id if matches else "",
                 mismatches=mismatches,
             ),
             next_step=next_step,

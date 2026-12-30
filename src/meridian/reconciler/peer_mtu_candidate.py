@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from meridian.compiler.models import PeerMtuPayload
 from meridian.diagnostics.peer_route_status import managed_route_owner
+from meridian.reconciler.peer_mtu_identity import peer_mtu_remote_id
 from meridian.reconciler.peer_mtu_install_adapter import PeerMtuWorkerInstaller
 from meridian.reconciler.peer_mtu_observer import PeerMtuObserver
 from meridian.reconciler.peer_route_control import Confirm, PeerRouteControl
@@ -51,8 +52,9 @@ class PeerMtuApplyCandidate:
         payload = payload_of(action, PeerMtuPayload)
         owner = managed_route_owner(self.fleet_id, payload.server_ref, payload.peer_server_ref)
         preflight = self.observer.inspect(action, binding)
+        remote_id = peer_mtu_remote_id(self.fleet_id, payload)
         if preflight.next_step == "already-committed" and observation_converges(action, preflight.observation):
-            return ResourceApplyReceipt(remote_id=owner)
+            return ResourceApplyReceipt(remote_id=remote_id)
         if preflight.next_step == "install-worker":
             # Only a fresh absent-route review can authorize first-install. Do not
             # stage on the basis of installer stdout: re-read hashes, unit and review.
@@ -92,8 +94,8 @@ class PeerMtuApplyCandidate:
                 "Peer MTU commit evidence unavailable; inspect before retrying.",
                 hint="A committed route may remain.",
             ) from exc
-        if not observation_converges(action, observed) or observed.remote_id != owner:
+        if not observation_converges(action, observed) or observed.remote_id != remote_id:
             raise ResourceReconcileError(
                 "Peer MTU commit or boot restore could not be verified; inspect before retrying."
             )
-        return ResourceApplyReceipt(remote_id=owner)
+        return ResourceApplyReceipt(remote_id=remote_id)
