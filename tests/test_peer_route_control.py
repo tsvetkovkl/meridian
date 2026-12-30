@@ -7,8 +7,25 @@ import unittest
 from dataclasses import replace
 from subprocess import CompletedProcess, TimeoutExpired
 
+from meridian.diagnostics.peer_route_review import PeerRouteReview
+from meridian.diagnostics.peer_route_status import managed_route_owner
 from meridian.reconciler.peer_route_control import PeerRouteControl
-from test_peer_route_status import BOOT, COMMITTED, INSTALLED, OWNER, PEER, REVIEW, ROUTE, SOURCE
+from meridian.reconciler.peer_route_journal import PeerRouteJournal
+
+
+PEER = "198.51.100.20"
+SOURCE = "198.51.100.10"
+BOOT = "11111111-1111-1111-1111-111111111111"
+OWNER = managed_route_owner("fleet-one", "server-a", "server-b")
+REVIEW = PeerRouteReview(PEER, SOURCE, "198.51.100.1", "eth0", 1500, 0, 1450, 1410)
+ROUTE = {
+    "dst": PEER, "gateway": REVIEW.gateway, "dev": REVIEW.device, "prefsrc": SOURCE,
+    "protocol": "static", "metric": REVIEW.metric, "flags": [],
+    "metrics": [{"mtu": 1450, "advmss": 1410}],
+}
+PREPARED = PeerRouteJournal(OWNER, BOOT, "prepared", REVIEW, "1" * 32, 100)
+INSTALLED = PREPARED.record_add_success(BOOT)
+COMMITTED = INSTALLED.commit(json.dumps([ROUTE]), BOOT)
 
 
 class FakeRemote:
