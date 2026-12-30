@@ -20,6 +20,16 @@ class TestPeerMtuConfirmation(unittest.TestCase):
             self.cluster, SimpleNamespace(peer_mtu=[]), yes=True, machine_output=True,
         ) is None
 
+    def test_legacy_list_bindings_keep_existing_automation_and_guard_retirement(self):
+        intent = SimpleNamespace(peer_mtu=[])
+        self.cluster.managed_bindings = [SimpleNamespace(resource_kind="host", active=True, generation=1)]
+        assert confirmation_for(self.cluster, intent, yes=True, machine_output=True) is None
+        self.cluster.managed_bindings.append(
+            SimpleNamespace(resource_kind="peer_mtu", active=True, generation=1)
+        )
+        with self.assertRaises(ResourceReconcileError):
+            confirmation_for(self.cluster, intent, yes=True, machine_output=True)
+
     def test_requires_interactive_terminal_and_does_not_allow_yes_or_machine_output(self):
         with patch("sys.stdin.isatty", return_value=True), patch("sys.stdout.isatty", return_value=True):
             assert confirmation_for(self.cluster, self.intent, yes=False, machine_output=False) is confirm_route

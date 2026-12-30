@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import select
 import sys
+from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from meridian.reconciler.resources import ResourceReconcileError
@@ -20,10 +21,13 @@ def confirmation_for(
     forget_unreachable: bool = False,
 ) -> Confirm | None:
     """Only reviewed CLI calls may admit peer MTU, including removal of a saved route."""
+    bindings = cluster.managed_bindings
+    # Older in-memory fleet fixtures may carry the legacy list representation.
+    records = bindings.values() if isinstance(bindings, Mapping) else bindings
     if not intent.peer_mtu and not any(
         binding.resource_kind == "peer_mtu"
         and (binding.active or binding.generation > cluster.active_generation)
-        for binding in cluster.managed_bindings.values()
+        for binding in records
     ):
         return None
     if (
