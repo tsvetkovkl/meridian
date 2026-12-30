@@ -1,4 +1,4 @@
-"""Local, capability-protected browser console for reviewed peer MTU operations.
+"""Capability-protected local frame for the owner panel’s reviewed peer MTU operations.
 
 The HTTP listener is loopback-only. The selected fleet, SSH credentials and
 reviewed intent remain in the local Meridian process, never on the control VPS.
@@ -12,10 +12,11 @@ import logging
 import secrets
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import TYPE_CHECKING
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -441,8 +442,7 @@ class MtuBrowserSession:
                 '<!doctype html><html lang="ru"><head><meta charset="utf-8">'
                 '<meta name="viewport" content="width=device-width,initial-scale=1">'
                 f'{refresh}<title>Meridian · MTU</title><style>{CSS}</style></head><body><main>'
-                '<header><span class="brand">Meridian</span><span class="local">Локальная консоль</span></header>'
-                '<h1>Управление MTU</h1><p class="hint">Проверенные маршруты между серверами выбранного флота.</p>'
+                '<p class="hint">Проверенные маршруты между серверами выбранного флота.</p>'
                 f'{controls}<section><h2>Сохранено в топологии</h2><ul>{routes}</ul>'
                 '<p class="hint">Фактическое состояние и восстановление проверяются кнопкой «Статус».</p></section>'
                 f'<section><h2>Результат</h2><pre aria-live="polite">{e(self.message or "Выберите направление и действие.")}</pre>'
@@ -453,7 +453,7 @@ class MtuBrowserSession:
 
 CSS = """
 :root{color-scheme:light;font-family:system-ui,sans-serif;background:#f7f5f0;color:#24252b}
-*{box-sizing:border-box}body{margin:0}main{max-width:960px;margin:0 auto;padding:28px 20px 60px}
+*{box-sizing:border-box}body{margin:0}main{max-width:100%;margin:0 auto;padding:0 4px 16px}
 header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #dcd8cf;padding-bottom:18px}
 .brand{font:700 25px Georgia,serif;color:#272737}.local{font-size:13px;color:#696969}
 h1{font:700 36px Georgia,serif;margin:28px 0 6px}h2{font-size:19px;margin:0 0 16px}
@@ -469,22 +469,44 @@ a{color:#76501e}li{margin:7px 0;overflow-wrap:anywhere}
 """
 
 
+def trusted_panel_origin(panel_url: str) -> str:
+    parsed = urlsplit(panel_url)
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
+            or any(ord(c) < 33 or ord(c) > 126 for c in parsed.netloc)
+            or not all(c.isalnum() or c in ".-:[]" for c in parsed.netloc)):
+        raise MtuRefused("A valid saved HTTPS panel origin is required.")
+    host = parsed.hostname
+    if ":" in host:
+        host = f"[{host}]"
+    return f"https://{host}" + (f":{parsed.port}" if parsed.port not in (None, 443) else "")
+
+
 class LocalMtuHttpServer(ThreadingHTTPServer):
     """No wildcard bind, cross-origin requests, external assets or writable GETs."""
 
     daemon_threads = True
 
-    def __init__(self, session: MtuBrowserSession) -> None:
+    def __init__(self, session: MtuBrowserSession, panel_url: str) -> None:
         self.session = session
+        self.panel_origin = trusted_panel_origin(panel_url)
         self.capability = secrets.token_urlsafe(32)
         super().__init__(("127.0.0.1", 0), LocalMtuHandler)
         self.authority = f"127.0.0.1:{self.server_port}"
         self.path = f"/{self.capability}/"
         self.url = f"http://{self.authority}{self.path}"
+        self.pairing_code = f"{self.server_port}/{self.capability}"
+
+    def handle_error(self, request, client_address) -> None:
+        # Do not print request data, including the capability, on local disconnects.
+        pass
 
 
 class LocalMtuHandler(BaseHTTPRequestHandler):
     server: LocalMtuHttpServer
+
+    def setup(self) -> None:
+        self.request.settimeout(5)
+        super().setup()
 
     def log_message(self, *_args) -> None:
         # Do not log the local capability URL.
@@ -494,6 +516,8 @@ class LocalMtuHandler(BaseHTTPRequestHandler):
         return (
             _same(self.path, self.server.path)
             and self.headers.get_all("Host") == [self.server.authority]
+            and self.headers.get_all("Sec-Fetch-Dest") == ["iframe"]
+            and self.headers.get_all("Sec-Fetch-Mode") == ["navigate"]
         )
 
     def _reply(self, status: int, body: str = "", *, redirect: bool = False) -> None:
@@ -502,10 +526,12 @@ class LocalMtuHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(content)))
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Referrer-Policy", "no-referrer")
+        # Do not suppress the Origin on same-origin form submissions. No referrer leaves loopback.
+        self.send_header("Referrer-Policy", "same-origin")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+        self.send_header("Content-Security-Policy",
+            "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
+            f"frame-ancestors {self.server.panel_origin}; base-uri 'none'")
         if redirect:
             self.send_header("Location", self.server.path)
         self.end_headers()
@@ -521,7 +547,8 @@ class LocalMtuHandler(BaseHTTPRequestHandler):
         if not self._allowed():
             self._reply(404)
             return
-        if self.headers.get_all("Origin") != [f"http://{self.server.authority}"]:
+        if (self.headers.get_all("Origin") != [f"http://{self.server.authority}"]
+                or self.headers.get_all("Sec-Fetch-Site") != ["same-origin"]):
             self._reply(403)
             return
         if self.headers.get_content_type() != "application/x-www-form-urlencoded" or self.headers.get("Transfer-Encoding"):
@@ -551,19 +578,16 @@ class LocalMtuHandler(BaseHTTPRequestHandler):
         self._reply(303, redirect=True)
 
 
-def serve_mtu_browser(fleet_id: str, *, open_browser: bool = False) -> None:
-    """Serve the browser only as long as the explicitly launched local process lives."""
-    import webbrowser
-
+@contextmanager
+def open_mtu_frame(fleet_id: str, panel_url: str):
+    """Run the embedded frame only while the existing SSH panel tunnel is open."""
     session = MtuBrowserSession(LocalMtuBackend(fleet_id))
-    with LocalMtuHttpServer(session) as server:
-        print(f"Meridian MTU console: {server.url}", flush=True)
-        print("Keep this terminal open. Treat the local URL as a password; Ctrl+C closes it.", flush=True)
-        if open_browser:
-            webbrowser.open(server.url)
+    with LocalMtuHttpServer(session, panel_url) as server:
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
         try:
-            server.serve_forever(poll_interval=0.25)
-        except KeyboardInterrupt:
-            pass
+            yield server.pairing_code
         finally:
             session.close()
+            server.shutdown()
+            worker.join(timeout=2)

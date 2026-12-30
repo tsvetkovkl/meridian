@@ -48,3 +48,5 @@ Owner console assets: `ui/CLAUDE.md`. Formats: `formats/CLAUDE.md`.
 ## Coupled changes
 - **Admin OpenAPI routes** — re-run `scripts/export_contracts.py`, update `website/src/content/docs/{en,ru,fa,zh}/client-management.md`, and verify `scripts/validate_api_docs.py` and `tests/systemlab/test_v4_acceptance_contract.py`.
 - **Console UI screens** — update all 4 `src/meridian/control/ui/locales/` catalogs, `src/meridian/reconciler/render_contract.py`, `tests/test_showcase_routes.py` (`fleet.js`/`tokens.js`/`people-bulk.js`/`i18n.js` SHA-256 pins when edited), `tests/test_console_settings.py`, and `tests/test_docs_links.py`.
+
+- The owner panel MTU subpage displays an origin-isolated operator loopback frame. No control service endpoint for SSH or route changes is added; the frame pins the saved HTTPS parent and validates independent confirmation.

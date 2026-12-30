@@ -49,3 +49,5 @@
 - **Console UI edits** — update `REVIEWED` SHA-256 pins in `tests/test_showcase_routes.py` (`fleet.js`/`tokens.js`/`people-bulk.js`/`i18n.js`) and `tests/test_console_settings.py`.
 
 **Local MTU console tests** — `test_peer_mtu_browser.py` exercises loopback HTTP request admission, one-time review and challenge tokens, bounded confirmation, cancellation, and HTML escaping; observer tests exercise scope refusal without unrelated mutation.
+
+**Embedded MTU** — browser admission tests cover iframe-only navigation, exact parent CSP and same-origin form posts; the panel handoff test confirms the secret is not in argv and normal tunnel launch enables the helper automatically.

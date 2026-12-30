@@ -50,6 +50,8 @@ def test_ui_files_make_no_outside_requests(path: Path) -> None:
     if path.name == "components.js":
         # User-clicked documentation links live solely in M.docsUrl; no file may load remote assets.
         text = text.replace("https://getmeridian.org/", "")
+    if path.name == "peer-mtu.js":
+        text = text.replace("http://127.0.0.1:", "", 1)  # the exact paired loopback frame prefix only
     assert not re.search(r"https?://", text), f"{path.name} names an outside URL"
     assert "@import" not in text
     assert not re.search(r"url\((?!data:)", text), f"{path.name} loads a file through url()"

@@ -40,6 +40,7 @@
   }
 
   M.onSignedOut = function () {
+    M.clearPeerMtuPairing();
     if (stopScreen) { stopScreen(); stopScreen = null; }
     M.state.auth = null;
     refreshAuth().then(M.render, showFatal);

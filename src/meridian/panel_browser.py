@@ -9,6 +9,7 @@ from __future__ import annotations
 import http.server
 import os
 import platform
+import re
 import secrets
 import shutil
 import subprocess
@@ -22,7 +23,7 @@ class BrowserHandoff(http.server.ThreadingHTTPServer):
 
     daemon_threads = True
 
-    def __init__(self, target: str) -> None:
+    def __init__(self, target: str, *, mtu_code: str | None = None) -> None:
         parsed = urlsplit(target)
         if (
             parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
@@ -30,6 +31,13 @@ class BrowserHandoff(http.server.ThreadingHTTPServer):
             or parsed.fragment
         ):
             raise ValueError("Expected an HTTPS panel URL without a setup token.")
+        if mtu_code is not None:
+            match = re.fullmatch(r"([1-9][0-9]{0,4})/([A-Za-z0-9_-]{43})", mtu_code)
+            if match is None or int(match[1]) > 65535:
+                raise ValueError("Invalid local MTU connection code.")
+            # A fragment is never part of the HTTPS request. The panel consumes it
+            # immediately into memory; the one-use loopback handoff hides it from argv.
+            target += "#mtu-connect=" + mtu_code
         self.target = target
         self.path = "/" + secrets.token_urlsafe(24)
         self.used = threading.Event()
@@ -142,10 +150,10 @@ def launch_browser(proxy: str, handoff: str) -> None:
     raise OSError("No supported desktop browser found.")
 
 
-def open_admin_browser(target: str, proxy: str, *, timeout: float = 30.0) -> bool:
+def open_admin_browser(target: str, proxy: str, *, timeout: float = 30.0, mtu_code: str | None = None) -> bool:
     """Try a local browser handoff, preserving the tunnel on failure."""
     try:
-        with BrowserHandoff(target) as handoff:
+        with BrowserHandoff(target, mtu_code=mtu_code) as handoff:
             worker = threading.Thread(target=handoff.serve_forever, daemon=True)
             worker.start()
             try:
@@ -156,3 +164,4 @@ def open_admin_browser(target: str, proxy: str, *, timeout: float = 30.0) -> boo
                 worker.join(timeout=2)
     except (OSError, ValueError, subprocess.SubprocessError):
         return False
+

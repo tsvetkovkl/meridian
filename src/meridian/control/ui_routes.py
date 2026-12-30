@@ -50,10 +50,10 @@ from meridian.control.ui_views import fleet_view, qr_data_uri, share_view
 UI_DIR = Path(__file__).parent / "ui"
 SESSION_COOKIE = "__Secure-mrd_owner"
 CSRF_HEADER = "X-Meridian-Request"
-# The page runs only its own files: no inline script or style, no frames, no outside requests.
+# The page runs only its own files. The only child frame is a paired loopback MTU helper.
 CONTENT_SECURITY_POLICY = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
-    "manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    "manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; frame-src http://127.0.0.1:*"
 )
 SECURITY_HEADERS = {
     "Content-Security-Policy": CONTENT_SECURITY_POLICY,

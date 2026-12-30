@@ -26,6 +26,7 @@
   // -- servers --------------------------------------------------------------------------------
 
   M.renderServers = function (view, selectedServer, selectedSection) {
+    if (!selectedServer && selectedSection === "mtu") return M.renderPeerMtu(view);
     var disclosureState = new Map(), firstDraw = true;
     var pendingBillingFocus = null;
     function billingChanged(ref) {
@@ -36,7 +37,8 @@
     var cards = h("div", { class: "live-data" }, h("div", { class: "empty" }, h("span", { class: "spinner" })));
     M.mount(view, [
         h("div", { class: "page-head" }, h("div", {}, M.titled("h1", M.t("nav.servers"), M.t("tip.servers")),
-          h("p", { class: "muted", text: M.t("servers.lede") }))),
+          h("p", { class: "muted", text: M.t("servers.lede") })),
+          h("a", { class: "btn", href: "#/servers//mtu", text: M.t("mtu.title") })),
         status, cards, M.cliHint(), M.fleetHistory(),
     ]);
     return M.liveView(view, {

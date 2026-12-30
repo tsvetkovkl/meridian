@@ -8,7 +8,7 @@ import time
 import unittest
 from urllib.parse import urlencode
 
-from meridian.peer_mtu_browser import Direction, LocalMtuHttpServer, MtuBrowserSession, Review
+from meridian.peer_mtu_browser import Direction, LocalMtuHttpServer, MtuBrowserSession, MtuRefused, Review, trusted_panel_origin
 
 
 class Backend:
@@ -36,7 +36,7 @@ class TestMtuBrowser(unittest.TestCase):
     def setUp(self):
         self.backend = Backend()
         self.session = MtuBrowserSession(self.backend)
-        self.server = LocalMtuHttpServer(self.session)
+        self.server = LocalMtuHttpServer(self.session, "https://panel.example/secret/")
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
 
@@ -46,10 +46,11 @@ class TestMtuBrowser(unittest.TestCase):
         self.server.server_close()
         self.thread.join()
 
-    def request(self, method="GET", fields=None, *, path=None, origin=True, host=None):
+    def request(self, method="GET", fields=None, *, path=None, origin=True, host=None, destination="iframe", site="same-origin"):
         conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)
         try:
-            headers = {"Host": host or self.server.authority}
+            headers = {"Host": host or self.server.authority, "Sec-Fetch-Dest": destination,
+                       "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Site": site}
             if origin:
                 headers["Origin"] = f"http://{self.server.authority}" if origin is True else origin
             body = None
@@ -78,12 +79,24 @@ class TestMtuBrowser(unittest.TestCase):
         assert self.server.server_address[0] == "127.0.0.1"
         status, page, headers = self.request()
         assert status == 200 and "&lt;unsafe&gt;" in page and "<unsafe>" not in page
-        assert headers["Cache-Control"] == "no-store" and headers["X-Frame-Options"] == "DENY"
+        assert headers["Cache-Control"] == "no-store"
+        assert "frame-ancestors https://panel.example;" in headers["Content-Security-Policy"]
+        assert "X-Frame-Options" not in headers
+        assert headers["Referrer-Policy"] == "same-origin"
+        assert self.request(destination="document")[0] == 404
+        assert self.request("POST", {"action": "add"}, site="cross-site")[0] == 403
         assert self.request(path="/")[0] == 404
         assert self.request(host="evil.example")[0] == 404
         for origin in (False, "http://evil.example"):
             assert self.request("POST", {"action": "add"}, origin=origin)[0] == 403
         assert not self.backend.applied and not self.session.running
+
+    def test_frame_origin_rejects_credentials_and_non_https(self):
+        assert trusted_panel_origin("https://PANEL.example:443/secret/") == "https://panel.example"
+        assert trusted_panel_origin("https://[::1]:8443/secret/") == "https://[::1]:8443"
+        for value in ("http://panel.example/", "https://user@panel.example/", "https://panel.example;evil/"):
+            with self.assertRaises(MtuRefused):
+                trusted_panel_origin(value)
 
     def test_two_distinct_one_time_confirmations_and_busy_gate(self):
         token = self.preview()

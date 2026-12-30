@@ -81,3 +81,30 @@ class TestPanelBrowser(unittest.TestCase):
             self.assertFalse(open_admin_browser(TARGET, PROXY, timeout=0))
         with patch("meridian.panel_browser.launch_browser"):
             self.assertFalse(open_admin_browser(TARGET, PROXY, timeout=0))
+
+
+    def test_mtu_pairing_is_carried_only_by_single_use_fragment(self) -> None:
+        code = "12345/" + "A" * 43
+
+        def browser(_proxy: str, url: str) -> None:
+            self.assertNotIn(code, url)
+            self.assertNotIn(TARGET, url)
+            parsed = urlsplit(url)
+            with_connection = http.client.HTTPConnection(parsed.hostname, parsed.port, timeout=3)
+            try:
+                with_connection.request("GET", parsed.path)
+                response = with_connection.getresponse()
+                self.assertEqual(response.getheader("Location"), TARGET + "#mtu-connect=" + code)
+                response.read()
+                with_connection.request("GET", parsed.path)
+                self.assertEqual(with_connection.getresponse().status, 404)
+            finally:
+                with_connection.close()
+
+        with patch("meridian.panel_browser.launch_browser", side_effect=browser):
+            self.assertTrue(open_admin_browser(TARGET, PROXY, timeout=1, mtu_code=code))
+
+    def test_invalid_mtu_pairing_codes_are_rejected(self) -> None:
+        for code in ("0/" + "A" * 43, "65536/" + "A" * 43, "1/short", "1/" + "A" * 43 + "#setup=x"):
+            with self.assertRaises(ValueError):
+                BrowserHandoff(TARGET, mtu_code=code)

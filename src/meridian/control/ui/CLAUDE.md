@@ -1,7 +1,7 @@
 # control/ui — The owner's web console
 
 ## Design decisions
-- **Served by the service, under the secret path** — `ui_routes.py` serves `index.html` at `/` and assets at `/ui/<name>`; the API shares the process, so there is no CORS, no build step, and no outside request (system fonts, local icons, QR codes as SVG data URIs from `segno`).
+- **Served by the service, under the secret path** — `ui_routes.py` serves `index.html` at `/` and assets at `/ui/<name>`; the API shares the process, so there is no CORS, no build step, and no outside request (apart from the explicitly paired operator loopback MTU frame) (system fonts, local icons, QR codes as SVG data URIs from `segno`).
 - **Vanilla JS on one namespace** — `boot.js` sets theme and direction before paint; `core.js` owns `M.h` (the only DOM builder), `M.api`, dialogs, and formatting; `app.js` lists screens in `M.consoleScreens` and screen scripts add `M.render*`; it runs setup link → no owner → sign in → shell.
 - **One owner signs in** — a scrypt password plus an optional TOTP code or passkeys; `owner.py` stores sessions only as SHA-256 with idle and absolute limits and mints single-use setup links that only the root token requests (`meridian panel`). Passive polls (`X-Meridian-Passive`) never extend idle time.
 - **An owner session reaches `server.OWNER_ROUTES` only** — a test derives the allowlist from every `M.api` call; node, endpoint, fence, revision, enrollment, import, and backup key or receipt writes refuse it, and tokens it mints stay below `admin`.
@@ -19,7 +19,7 @@
 - **Passkeys verify locally** — reviewed `public_url` fixes RP and origin; required user verification, none attestation, bounded CBOR, and existing cryptography verify ES256/Ed25519. Passkeys satisfy step-up, and removing one ends other sessions.
 
 ## What's done well
-- **CSP with no script exceptions** — `default-src 'none'`, `script-src 'self'`, `frame-ancestors 'none'`, `no-referrer`; `test_control_ui_assets.py` refuses inline script, style, handlers, HTML sinks, outside URLs, and locale drift.
+- **CSP with no script exceptions** — `default-src 'none'`, `script-src 'self'`, `frame-ancestors 'none'`, `no-referrer`; `test_control_ui_assets.py` refuses inline script, style, handlers, HTML sinks, outside URLs, and locale drift. Only the paired loopback MTU frame is permitted.
 - **Every mutating request is same-origin twice** — `SameSite=Strict` plus the `X-Meridian-Request: 1` header `M.api` adds, and matching `Origin`/`Sec-Fetch-Site` when sent.
 - **Assets revalidate by content-hash ETag**; anything holding a secret is `no-store`.
 - **Disruptive actions name their boundary** — restart, cut-off, reissue, and revocation receipts show affected nodes, reconnect scope, and key generation, and repeated clicks cannot queue duplicates.
@@ -62,3 +62,5 @@
 - **Checkbox rows use the shared `.check-row` and `.choice-group`** — a screen-scoped rule left access profiles as raw, run-together checkboxes.
 - **Locale catalogs load independently** — a failed locale keeps English, and a failed switch keeps the previous catalog and direction.
 - **Keep each script under 800 lines and every `M.t("…")` key in `en.json`** — asset tests read literal keys only.
+
+- **MTU / MSS** is a Servers subpage. Normal `panel --tunnel --open` pairs the local frame automatically using a one-use handoff fragment stripped before boot/auth. Pairing is memory-only, cleared at sign-out; no capability is sent to the control service. Parent CSP permits only loopback children; the helper pins the saved HTTPS parent and admits only iframe navigation and same-origin form posts. The local process retains SSH and reviewed apply.

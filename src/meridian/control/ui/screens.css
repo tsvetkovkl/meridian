@@ -318,3 +318,8 @@
     border-block-start: 1px solid var(--b1); box-shadow: var(--shadow-md); }
   .overview-actions .btn { flex: 1 1 0; padding-inline: var(--space-2); gap: var(--space-1); font-size: .875rem; }
 }
+
+/* Embedded MTU: the local helper owns only its isolated form frame. */
+.peer-mtu-connect { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.peer-mtu-connect label { display: grid; gap: 6px; flex: 1 1 240px; }
+.peer-mtu-frame { display: block; width: 100%; height: min(78vh, 980px); min-height: 520px; border: 0; border-radius: 12px; }

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import sys
+from contextlib import ExitStack
 
 from rich.markup import escape
 
@@ -19,13 +20,9 @@ from meridian.core.errors import LocalStateError, RemnawaveFleetError
 from meridian.panel_browser import open_admin_browser
 
 
-def run(*, setup_link: bool = False, tunnel: bool = False, open_browser: bool = False, mtu_console: bool = False) -> None:
+def run(*, setup_link: bool = False, tunnel: bool = False, open_browser: bool = False) -> None:
     """Print the web panel's URL; a setup link only on request or first use."""
-    if mtu_console and setup_link:
-        fail("--mtu cannot be combined with --setup-link.", hint_type="user")
-    if mtu_console and not (sys.stdin.isatty() and sys.stdout.isatty()):
-        fail("--mtu requires an interactive terminal.", hint_type="user")
-    if open_browser and not (tunnel or mtu_console):
+    if open_browser and not tunnel:
         fail("--open requires --tunnel.", hint_type="user")
     try:
         cluster = ClusterConfig.load()
@@ -37,33 +34,45 @@ def run(*, setup_link: bool = False, tunnel: bool = False, open_browser: bool = 
     if not cluster.runs_control_service:
         fail(RemnawaveFleetError())
     try:
-        if mtu_console:
-            from meridian.peer_mtu_browser import serve_mtu_browser
-
-            with open_panel_tunnel(cluster.panel) as (proxy, _process):
+        if tunnel:
+            with open_panel_tunnel(cluster.panel) as (proxy, process):
                 previous = os.environ.get("MERIDIAN_ADMIN_PROXY")
                 os.environ["MERIDIAN_ADMIN_PROXY"] = proxy
                 try:
-                    serve_mtu_browser(cluster.fleet_id or "", open_browser=open_browser)
+                    with ExitStack() as stack:
+                        pairing_code = None
+                        intent = cluster.topology_intent
+                        if (not setup_link and sys.stdin.isatty() and sys.stdout.isatty()
+                                and cluster.fleet_id and intent is not None
+                                and intent.control.backend == "meridian" and intent.harden):
+                            from meridian.peer_mtu_browser import open_mtu_frame
+
+                            try:
+                                pairing_code = stack.enter_context(open_mtu_frame(cluster.fleet_id, panel.display_url))
+                            except (OSError, ValueError, LocalStateError):
+                                # A local MTU helper failure must not block ordinary panel access.
+                                err_console.print("  MTU helper unavailable; the owner panel remains accessible.")
+                        print_panel_access(cluster, setup_link=setup_link, proxy=proxy)
+                        err_console.print(f"  Browser HTTPS CONNECT proxy: [bold]{escape(proxy)}[/bold]")
+                        err_console.print(f"  CLI (another terminal): export MERIDIAN_ADMIN_PROXY={escape(proxy)}")
+                        if pairing_code:
+                            err_console.print("  MTU / MSS is available in Servers.")
+                            err_console.print(f"  Manual connection code (secret, only if needed): [bold]{escape(pairing_code)}[/bold]")
+                        err_console.print("  Use this proxy in a dedicated browser profile. Keep this terminal open; Ctrl+C closes it.")
+                        if open_browser:
+                            opened = (open_admin_browser(panel.display_url, proxy, mtu_code=pairing_code)
+                                      if pairing_code else open_admin_browser(panel.display_url, proxy))
+                            if opened:
+                                err_console.print("  Browser received the panel address. Use the printed setup link manually if required.")
+                            else:
+                                err_console.print("  Browser launch not confirmed. Open the printed URL manually through the proxy.")
+                        process.wait()
+                        fail("SSH panel tunnel closed unexpectedly.", hint_type="user")
                 finally:
                     if previous is None:
                         os.environ.pop("MERIDIAN_ADMIN_PROXY", None)
                     else:
                         os.environ["MERIDIAN_ADMIN_PROXY"] = previous
-            return
-        if tunnel:
-            with open_panel_tunnel(cluster.panel) as (proxy, process):
-                print_panel_access(cluster, setup_link=setup_link, proxy=proxy)
-                err_console.print(f"  Browser HTTPS CONNECT proxy: [bold]{escape(proxy)}[/bold]")
-                err_console.print(f"  CLI (another terminal): export MERIDIAN_ADMIN_PROXY={escape(proxy)}")
-                err_console.print("  Use this proxy in a dedicated browser profile. Keep this terminal open; Ctrl+C closes it.")
-                if open_browser:
-                    if open_admin_browser(panel.display_url, proxy):
-                        err_console.print("  Browser received the panel address. Use the printed setup link manually if required.")
-                    else:
-                        err_console.print("  Browser launch not confirmed. Open the printed URL manually through the proxy.")
-                process.wait()
-                fail("SSH panel tunnel closed unexpectedly.", hint_type="user")
         else:
             print_panel_access(cluster, setup_link=setup_link)
     except ControlServiceNotFound:
@@ -75,7 +84,7 @@ def run(*, setup_link: bool = False, tunnel: bool = False, open_browser: bool = 
     except ControlServiceError as exc:
         fail(exc)
     except (OSError, ValueError):
-        fail("Could not open panel tunnel or local console. Check the saved SSH host, key and private ingress.", hint_type="user")
+        fail("Could not open panel tunnel. Check the saved SSH host, key and private ingress.", hint_type="user")
 
 
 def print_panel_access(cluster: ClusterConfig, *, setup_link: bool, proxy: str | None = None) -> None:

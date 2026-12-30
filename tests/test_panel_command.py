@@ -164,3 +164,55 @@ def test_panel_open_dispatches_tunnel(tmp_home, monkeypatch) -> None:
     result = runner.invoke(app, ["panel", "--tunnel", "--open"])
     assert result.exit_code == 0
     run.assert_called_once_with(setup_link=False, tunnel=True, open_browser=True)
+
+
+def test_normal_tunnel_automatically_enables_mtu(monkeypatch) -> None:
+    from contextlib import contextmanager
+    from unittest.mock import Mock
+
+    from meridian.commands import panel as command
+    from meridian import peer_mtu_browser
+
+    saved = Mock()
+    saved.panel.url = "https://panel.example/secret"
+    saved.panel.display_url = "https://panel.example/secret/"
+    saved.fleet_id = "fleet-one"
+    saved.runs_control_service = True
+    saved.topology_intent.control.backend = "meridian"
+    saved.topology_intent.harden = True
+    process = Mock()
+    observed = []
+    proxy = "http://127.0.0.1:12345"
+    pairing = "12346/" + "A" * 43
+
+    @contextmanager
+    def tunnel(_panel):
+        yield proxy, process
+
+    @contextmanager
+    def frame(fleet_id, url):
+        import os
+
+        observed.append((fleet_id, url, os.environ.get("MERIDIAN_ADMIN_PROXY")))
+        yield pairing
+        observed.append("closed")
+
+    monkeypatch.setattr(command.ClusterConfig, "load", lambda: saved)
+    monkeypatch.setattr(command.sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(command.sys.stdout, "isatty", lambda: True)
+    monkeypatch.setattr(command, "open_panel_tunnel", tunnel)
+    monkeypatch.setattr(peer_mtu_browser, "open_mtu_frame", frame)
+    access = Mock()
+    browser = Mock(return_value=True)
+    monkeypatch.setattr(command, "print_panel_access", access)
+    monkeypatch.setattr(command, "open_admin_browser", browser)
+    monkeypatch.setattr(command, "fail", Mock())
+    monkeypatch.setenv("MERIDIAN_ADMIN_PROXY", "old")
+    command.run(tunnel=True, open_browser=True)
+    access.assert_called_once_with(saved, setup_link=False, proxy=proxy)
+    browser.assert_called_once_with(saved.panel.display_url, proxy, mtu_code=pairing)
+    process.wait.assert_called_once()
+    assert observed == [("fleet-one", saved.panel.display_url, proxy), "closed"]
+    import os
+
+    assert os.environ["MERIDIAN_ADMIN_PROXY"] == "old"
