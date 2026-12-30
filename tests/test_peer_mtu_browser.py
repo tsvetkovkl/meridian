@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import html
 import http.client
+import json
 import threading
 import time
 import unittest
@@ -143,3 +145,51 @@ class TestMtuBrowser(unittest.TestCase):
         for source, peer, mtu in (("foreign", "b", "1450"), ("a", "a", "1450"), ("a", "b", "1501")):
             assert self.request("POST", {"action": "probe", "source": source, "peer": peer, "mtu": mtu})[0] == 409
         assert not self.session.running
+
+    def test_direction_list_has_only_distinct_pairs_and_preserves_selection(self):
+        def option(source, peer):
+            return f'<option value="{html.escape(json.dumps([source, peer]))}"'
+        page = self.request()[1]
+        assert 'name="direction"' in page
+        assert option("a", "b") + " selected>" in page
+        assert option("b", "a") + ">" in page
+        assert option("a", "a") not in page and option("b", "b") not in page
+
+        fields = {"action": "status", "direction": json.dumps(["b", "a"]), "mtu": "1420"}
+        assert self.request("POST", fields)[0] == 303
+        self.wait(lambda: not self.session.running)
+        page = self.request()[1]
+        assert option("b", "a") + " selected>" in page
+        assert 'name="mtu" value="1420"' in page
+        assert "observed" in page
+        assert self.session.direction == Direction("b", "a", 1420)
+
+        fields["action"] = "add"
+        assert self.request("POST", fields)[0] == 303
+        self.wait(lambda: not self.session.running)
+        assert self.session.reviewed.direction == Direction("b", "a", 1420)
+        assert option("b", "a") + " selected>" in self.request()[1]
+        assert not self.backend.applied
+
+    def test_bad_direction_keeps_full_form_and_does_not_apply(self):
+        fields = {"action": "probe", "direction": json.dumps(["a", "a"]), "mtu": "1450"}
+        status, page, headers = self.request("POST", fields)
+        assert status == 409
+        assert 'role="alert"' in page and "разными серверами" in page
+        assert 'name="direction"' in page and "Результат" in page
+        assert "default-src 'none'" in headers["Content-Security-Policy"]
+        for invalid in ("not-json", '["a", 42]', '["a", "foreign"]'):
+            fields["direction"] = invalid
+            status, page, _ = self.request("POST", fields)
+            assert status == 409 and 'name="direction"' in page
+        fields["direction"] = json.dumps(["a", "b"])
+        fields["source"] = "a"
+        assert self.request("POST", fields)[0] == 409
+        assert not self.session.running and not self.backend.applied
+
+    def test_single_server_has_no_action_form(self):
+        with self.session.lock:
+            self.session.servers = [("a", "only server")]
+        page = self.request()[1]
+        assert "как минимум два сервера" in page
+        assert 'name="direction"' not in page
