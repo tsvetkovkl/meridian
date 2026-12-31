@@ -171,7 +171,13 @@ def _server_order(server: ServerInventory) -> tuple[int, int]:
     return (3, 0)
 
 
-def _render_status(status: FleetStatus) -> None:
+def _relay_status(checks: dict[str, str]) -> str:
+    values = {"pass": "[green]OK[/green]", "warn": "[yellow]?[/yellow]", "fail": "[red]FAIL[/red]"}
+    names = (("realm-processes", "Realm processes"), ("relay-listener", "local TCP"), ("relay-upstream", "upstream TCP"))
+    return " · ".join(f"{label}: {values.get(checks.get(key, ''), '?')}" for key, label in names)
+
+
+def _render_status(status: FleetStatus, monitors: dict[str, dict[str, str]] | None = None) -> None:
     """Render fleet status for humans from the typed core result."""
     err_console.print()
     panel_state = "[green]healthy[/green]" if status.panel.healthy else "[red]UNREACHABLE[/red]"
@@ -206,6 +212,9 @@ def _render_status(status: FleetStatus) -> None:
                 states.append(f"listener :{relay.port} → {target}: {state}")
             if "relay" in server.roles and not any(relay.ip == server.ip for relay in status.relays):
                 states.append("[dim]not externally probed[/dim]")
+            checks = (monitors or {}).get(server.id)
+            if checks:
+                states.append(_relay_status(checks))
             for node in status.nodes:
                 if node.ip != server.ip:
                     continue
@@ -267,7 +276,8 @@ def _render_status(status: FleetStatus) -> None:
                     for error in node.errors or node.failed:
                         err_console.print(f"      {escape(error)}")
 
-    print_server_usage(status.server_usage, status.server_attention)
+    names = {server.id: server.name or server.id for server in sorted(status.servers, key=_server_order)}
+    print_server_usage(status.server_usage, status.server_attention, names=names)
     if status.sources.server_usage == "unavailable":
         for server in status.servers:
             if server.metadata is not None:
@@ -362,5 +372,6 @@ def _run_status(*, operation: OperationContext) -> int:
         )
         return exit_code
 
-    _render_status(status)
+    checks = getattr(panel, "relay_checks", None)
+    _render_status(status, checks if isinstance(checks, dict) else None)
     return exit_code

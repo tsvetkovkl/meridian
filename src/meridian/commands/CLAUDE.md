@@ -1,5 +1,6 @@
 # commands — One module per subcommand
 ## Design decisions
+- Human fleet status lists fresh Realm process and TCP checks without inferring forwarding. Billing follows physical inventory order with saved names.
 - Peer MTU plan output reports matches, differences and unavailable evidence separately, with an interactive-only apply requirement in text and JSON.
 - `check SOURCE --mtu-to PEER --mtu-status` inspects a saved IPv4 direction through privileged SSH, deriving a stable fleet-scoped owner; no installation or route changes. Fleet import and apply admit `peer_mtu` only in a POSIX interactive terminal with no --yes, machine output or --forget-unreachable. The gate covers retirement as well as desired routes. Read-only preflight is mandatory; each stage requires timed COMMIT (otherwise automatic rollback), each removal timed RETIRE. No browser or unattended mutation.
 - `check --mtu-to` is a source-side check between saved fleet peers; `--mtu-preview` inspects a candidate route instead of sending size probes. Neither talks to the panel or applies settings.

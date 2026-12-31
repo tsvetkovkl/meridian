@@ -333,4 +333,5 @@
 .overview-fleet > .physical-server-table { grid-column: 1 / -1; margin: 0 var(--space-4) var(--space-4); }
 .physical-servers { border-collapse: collapse; width: 100%; font-size: .875rem; }
 .physical-servers th, .physical-servers td { padding: .65rem .75rem; text-align: start; border-block-end: 1px solid var(--b1); }
+.physical-servers tbody th bdi { display: inline-block; min-inline-size: min-content; width: max-content; max-width: 22ch; overflow-wrap: anywhere; }
 .physical-servers thead th { color: var(--t2); white-space: nowrap; }

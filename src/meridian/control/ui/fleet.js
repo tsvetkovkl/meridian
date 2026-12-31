@@ -46,11 +46,14 @@
         return M.t("servers.health_" + state) + " · " + M.t(node.in_sync ? "servers.in_sync" : "servers.applying");
       });
       if (server.monitor) {
-        states.push(M.t(!server.monitor.live ? "servers.offline" :
-          server.monitor.runtime_available ? "servers.host_report" : "servers.health_unavailable"));
-        var realm = realmEvidence(server.monitor);
-        if (realm) states.push(M.t(realm.key));
-        states.push(M.t(realm ? "servers.route_unverified" : "servers.realm_unverified"));
+        var realm = realmEvidence(server.monitor), tcp = M.relayTcp(server.monitor);
+        if (!server.monitor.live) states.push(M.t("servers.offline"));
+        if (tcp.full) states.push(M.t("servers.tcp_ok"));
+        else if (tcp.available && tcp.failure) states.push(M.t(tcp.failure));
+        else {
+          if (realm) states.push(M.t(realm.key));
+          states.push(M.t(realm ? "servers.route_unverified" : "servers.realm_unverified"));
+        }
       } else if (server.roles.indexOf("relay") >= 0) states.push(M.t("servers.unmonitored"));
       if (!states.length) states.push(M.t("servers.unmonitored"));
       function values(read) {
@@ -295,6 +298,26 @@
       M.detailedSection(M.t("server_allowance.title"), allowanceDetails(usage, attention, billingChanged), "allowance"));
   }
 
+  M.relayTcp = function (monitor) {
+    var health = monitor && monitor.live && monitor.runtime_available && monitor.runtime && monitor.runtime.health;
+    var list = health && Array.isArray(health.checks) ? health.checks : [];
+    function state(name) {
+      var matches = list.filter(function (c) { return c && c.name === name; });
+      return matches.length === 1 ? matches[0].status : null;
+    }
+    var local = state("relay-listener"), peer = state("relay-upstream"), process = state("realm-processes");
+    var failure = process === "fail" ? "servers.realm_failed" : local === "fail" ? "servers.local_fail" :
+      peer === "fail" ? "servers.peer_fail" : null;
+    var full = process === "pass" && local === "pass" && peer === "pass";
+    return { full: full, failure: failure, available: !!(local || peer), local: local, peer: peer };
+  };
+
+  function tcpBadge(status, ok, fail) {
+    if (status === "pass") return M.pill("ok", M.t(ok));
+    if (status === "fail") return M.pill("err", M.t(fail));
+    return M.pill("muted", M.t(ok === "servers.local_ok" ? "servers.local_unknown" : "servers.peer_unknown"));
+  }
+
   function realmEvidence(monitor) {
     var health = monitor.live && monitor.runtime_available && monitor.runtime && monitor.runtime.health;
     if (!health || !Array.isArray(health.checks)) return null;
@@ -306,14 +329,18 @@
   }
 
   function monitorDetails(monitor) {
-    var realm = realmEvidence(monitor);
+    var realm = realmEvidence(monitor), tcp = M.relayTcp(monitor);
     var health = monitor.runtime_available && monitor.runtime && monitor.runtime.health;
     return [
       h("div", { class: "server-badges" },
         M.pill(monitor.live ? "ok" : "muted", M.t(monitor.live ? "servers.online" : "servers.offline")),
         realm ? M.pill(realm.tone, M.t(realm.key)) :
           M.pill("muted", M.t(health ? "servers.host_report" : "servers.health_unavailable"))),
-      h("p", { class: "muted small", text: M.t(realm ? "servers.route_unverified" : "servers.realm_unverified") }),
+      tcp.available ? h("div", { class: "server-badges" },
+        tcpBadge(tcp.local, "servers.local_ok", "servers.local_fail"),
+        tcpBadge(tcp.peer, "servers.peer_ok", "servers.peer_fail")) : null,
+      h("p", { class: "muted small", text: M.t(tcp.available ? "servers.forward_unverified" :
+        realm ? "servers.route_unverified" : "servers.realm_unverified") }),
       h("dl", { class: "facts" },
         h("dt", { text: M.t("servers.agent") }),
         h("dd", { text: monitor.last_seen_at ? M.t("servers.seen", { when: M.ago(monitor.last_seen_at) }) : "—" }),

@@ -447,3 +447,11 @@ class TestFleetInventory:
             _run(run_inventory, panel)
 
         assert exc_info.value.exit_code == 3
+
+
+def test_relay_process_and_tcp_checks_are_independent() -> None:
+    from meridian.commands.fleet import _relay_status
+
+    line = _relay_status({"realm-processes": "pass", "relay-listener": "pass", "relay-upstream": "fail"})
+    assert line.count("OK") == 2 and "upstream TCP: [red]FAIL" in line
+    assert _relay_status({"realm-processes": "pass"}).count("?") == 2

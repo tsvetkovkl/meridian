@@ -51,6 +51,15 @@
       var active = data.people.facets.status.active || 0, total = data.people.population;
       var findings = serverFindings(data.fleet);
       var healthCount = (data.fleet.servers || []).filter(function (server) { return serverReason(server); }).length;
+      (data.fleet.physical_servers || []).forEach(function (server) {
+        if (server.roles.indexOf("relay") < 0 || !server.monitor) return;
+        var tcp = M.relayTcp(server.monitor);
+        if (tcp.full) return;
+        var problem = !server.monitor.live ? "servers.offline" : tcp.failure;
+        if (problem) healthCount += 1;
+        findings.push({ href: "#/servers/" + encodeURIComponent(server.server_ref), kind: problem ? "danger" : "warn",
+          label: "\u2068" + server.name + "\u2069 · " + M.t(problem || "servers.route_unverified") });
+      });
       if (data.traffic.data) lastTraffic = data.traffic.data;
       else if (data.traffic.error && data.traffic.error.code === "history_off") lastTraffic = null;
       var traffic = { data: lastTraffic, error: data.traffic.error, stale: !!lastTraffic && !!data.traffic.error };
@@ -99,10 +108,12 @@
       var serverCount = (data.fleet.servers || []).length;
       var physical = data.fleet.physical_servers || [];
       var unverified = physical.some(function (server) {
+        if (server.roles.indexOf("relay") >= 0 && !server.node_ids.length) return !M.relayTcp(server.monitor).full;
         return server.roles.indexOf("relay") >= 0 || !server.node_ids.length || server.node_ids.some(function (id) {
           return !(data.fleet.servers || []).some(function (node) { return node.node_id === id; });
         });
       });
+      if (physical.length) serverCount = physical.length;
       var forms = { one: "overview.health_attention_one", few: "overview.health_attention_few" };
       var form = new Intl.PluralRules(M.i18n.locale()).select(needsAttention);
       var healthKey = !serverCount && !physical.length ? "overview.no_servers" : needsAttention
@@ -251,12 +262,13 @@
     (fleet.server_attention || []).forEach(function (finding) {
       var usage = (fleet.server_usage || []).find(function (item) { return item.server_ref === finding.server_ref; });
       var id = usage && usage.node_id || finding.server_ref;
+      var member = (fleet.physical_servers || []).find(function (s) { return s.server_ref === finding.server_ref; });
       var labels = { payment_due: "server_allowance.payment_due", payment_overdue: "server_allowance.payment_overdue",
         allowance_near: "server_allowance.allowance_near", allowance_exceeded: "server_allowance.allowance_exceeded" };
       var reasons = (finding.reasons || []).filter(function (reason) { return M.has(labels, reason); });
       if (reasons.length) rows.push({ href: "#/servers/" + encodeURIComponent(id) + "/allowance",
         kind: reasons.some(function (reason) { return reason === "payment_overdue" || reason === "allowance_exceeded"; }) ? "danger" : "warn",
-        label: "\u2068" + finding.server_ref + "\u2069 · " + reasons.map(function (reason) { return M.t(labels[reason]); }).join(" · ") });
+        label: "\u2068" + (member && member.name || finding.server_ref) + "\u2069 · " + reasons.map(function (reason) { return M.t(labels[reason]); }).join(" · ") });
     });
     return rows;
   }

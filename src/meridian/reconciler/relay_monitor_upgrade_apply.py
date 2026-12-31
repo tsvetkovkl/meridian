@@ -72,17 +72,12 @@ def _stage(
     if hashlib.sha256(target.data).hexdigest() != target.sha256:
         raise ResourceReconcileError("Monitor build bytes do not match the reviewed digest.")
     config = "".join(unit + "\n" for unit in preview.realm_units)
-    # Reserve the new root-owned directory exclusively before any upload.
-    _done(conn.run(f"mkdir -m 755 -- {admission.REALM_CONFIG_DIR}", timeout=15), "reserve configuration")
-    directory = admission._read(
-        conn,
-        f"test -d {admission.REALM_CONFIG_DIR} && test ! -L {admission.REALM_CONFIG_DIR} "
-        f"&& stat -c '%u:%g:%a' {admission.REALM_CONFIG_DIR}",
-        "root-owned monitor configuration directory",
-    )
-    if directory != "0:0:755":
-        raise ResourceReconcileError("Monitor configuration directory is not root-owned mode 755.")
-    _done(conn.put_text(admission.REALM_CONFIG, config, mode="644", timeout=15), "stage Realm unit allowlist")
+    if preview.reuse_units:
+        admission.verify_allowlist(conn, preview.realm_units)
+    else:
+        _done(conn.run(f"mkdir -m 755 -- {admission.REALM_CONFIG_DIR}", timeout=15), "reserve configuration")
+        _done(conn.put_text(admission.REALM_CONFIG, config, mode="644", timeout=15), "stage Realm unit allowlist")
+        admission.verify_allowlist(conn, preview.realm_units)
     admission._root_file(conn, admission.REALM_CONFIG, "644")
     _require_digest(conn, admission.REALM_CONFIG, hashlib.sha256(config.encode()).hexdigest())
     # Prove the existing dynamic user can read the configuration before swapping.

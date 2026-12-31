@@ -174,3 +174,24 @@ def test_relay_process_evidence_in_card_and_table(
         assert result["text"].count(catalog["servers.route_unverified"]) == 2
     if key != "realm_present":
         assert catalog["servers.realm_present"] not in result["text"]
+
+
+@pytest.mark.parametrize("state, label", [("pass", "tcp_ok"), ("fail", "peer_fail"), ("warn", "peer_unknown")])
+def test_tcp_checks_are_independent_from_forwarding(state: str, label: str) -> None:
+    checks = [{"name": name, "status": "pass"} for name in ("realm-processes", "relay-listener")]
+    checks.append({"name": "relay-upstream", "status": state})
+    result = run_console("servers", "en", {
+        "servers": [],
+        "physical_servers": [{
+            "server_ref": "relay", "name": "test", "roles": ["relay"], "node_ids": [],
+            "monitor": {
+                "live": True, "runtime_available": True, "capacity": {"status": "not_reported"},
+                "runtime": {"health": {"checks": checks, "uptime_seconds": 10, "disk_free_bytes": 100}},
+            },
+        }],
+        "server_usage": [{"server_ref": "relay", "measurement": "not_measured", "metadata": {}}],
+    })
+    catalog = json.loads((UI_DIR / "locales/en.json").read_text())
+    assert catalog["servers." + label] in result["text"]
+    assert catalog["servers.forward_unverified"] in result["text"]
+    assert (catalog["servers.tcp_ok"] in result["text"]) == (state == "pass")

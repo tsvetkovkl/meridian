@@ -18,6 +18,10 @@ impl Agent<'_> {
                 &self.opts.root,
                 &self.bootstrap.node_id,
             ))
+            .chain(crate::relay_processes::tcp_checks(
+                &self.opts.root,
+                &self.bootstrap.node_id,
+            ))
             .collect();
         let user_flow_blocking = self
             .session

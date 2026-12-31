@@ -27,6 +27,7 @@ from meridian.control.client import (
 )
 from meridian.control.command_models import NodeCommandRecord, UserCutOffMutation
 from meridian.control.credential_models import UserCredentialRotation
+from meridian.control.host_monitors import monitor_node_id
 from meridian.control.models import (
     PrivacySettings,
     PrivacyState,
@@ -305,6 +306,8 @@ class ServiceFleetPanel(ServiceAccessPanel):
         super().__init__(url, token)
         self._node_ids = list(node_ids)
         self._endpoint_ids = list(endpoint_ids)
+        self.relay_refs: list[str] = []
+        self.relay_checks: dict[str, dict[str, str]] = {}
 
     def ping(self) -> bool:
         """False only when the service cannot be reached; a refused token raises, so status stops on it."""
@@ -364,6 +367,21 @@ class ServiceFleetPanel(ServiceAccessPanel):
             status = _translated(partial(self._client.node, node_id))
             if status is not None:
                 evidence[node_id] = status.traffic_evidence()
+        self.relay_checks.clear()
+        for ref in self.relay_refs:
+            identity = monitor_node_id(ref)
+            try:
+                monitor = self._client.node(identity)
+            except ControlServiceError:
+                continue
+            if (monitor is None or monitor.node_id != identity or monitor.revision is not None
+                    or not monitor.runtime_available() or monitor.runtime is None):
+                continue
+            checks: dict[str, str] = {}
+            for check in monitor.runtime.health.checks:
+                if check.name in {"realm-processes", "relay-listener", "relay-upstream"}:
+                    checks[check.name] = "warn" if check.name in checks else check.status
+            self.relay_checks[ref] = checks
         return evidence
 
 
@@ -379,12 +397,14 @@ def access_panel(cluster: ClusterConfig, *, read_only: bool = False) -> AccessPa
 
 def fleet_panel(cluster: ClusterConfig, topology: FleetTopology) -> FleetPanel:
     """The fleet's live node and relay status, from the control service."""
-    return ServiceFleetPanel(
+    panel = ServiceFleetPanel(
         cluster.panel.url,
         cluster.panel.api_token,
         node_ids=[node.uuid for node in topology.nodes if node.uuid],
         endpoint_ids=[ref.uuid for relay in topology.relays for ref in relay.host_refs],
     )
+    panel.relay_refs = [server.id for server in topology.servers if server.roles == ["relay"]]
+    return panel
 
 
 def _translated(call: Callable[[], T]) -> T:

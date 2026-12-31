@@ -225,3 +225,23 @@ def test_foreign_unit_after_staging_prevents_restart(monkeypatch: pytest.MonkeyP
     with pytest.raises(ResourceReconcileError, match="digest changed"):
         env.execute()
     assert env.state.restarts == 0 and env.files[admission.MONITOR_BINARY] == OLD
+
+def test_existing_allowlist_is_reused(monkeypatch: pytest.MonkeyPatch) -> None:
+    env = _fixture(monkeypatch)
+    env.files[admission.REALM_CONFIG] = (UNIT + "\n").encode()
+    review = replace(PREVIEW, reuse_units=True)
+    monkeypatch.setattr(admission, "preview_relay_monitor_upgrade", Mock(return_value=review))
+    env.execute(review)
+    env.conn.put_text.assert_not_called()
+    assert env.state.restarts == 1
+
+
+def test_changed_allowlist_blocks_upgrade(monkeypatch: pytest.MonkeyPatch) -> None:
+    env = _fixture(monkeypatch)
+    env.files[admission.REALM_CONFIG] = b"other.service\n"
+    review = replace(PREVIEW, reuse_units=True)
+    monkeypatch.setattr(admission, "preview_relay_monitor_upgrade", Mock(return_value=review))
+    with pytest.raises(ResourceReconcileError, match="allowlist differs"):
+        env.execute(review)
+    env.conn.put_bytes.assert_not_called()
+    assert env.state.restarts == 0

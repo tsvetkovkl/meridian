@@ -1,5 +1,6 @@
 # src/meridian — Python CLI package
 ## Design decisions
+- Human fleet status reads standalone monitor checks separately from workload traffic and billing.
 - `cluster.yml` version 5 owns topology, bindings, allocations and checkpoints; the service owns every person and all live account data.
 - `cluster_persistence.py` lifts legacy users, names and creation settings into typed `people_adoption`; unknown keys remain inert `_extra` data.
 - Adoption is disclosed in the next reviewed apply. Only adopted account bindings are forgotten; vanished pre-upgrade accounts still retire.

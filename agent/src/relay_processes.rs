@@ -118,6 +118,15 @@ pub(crate) fn check(root: &Path, node_id: &str) -> Option<HealthCheck> {
     check_with(node_id, |path| std::fs::read_to_string(host_path(root, path)))
 }
 
+mod tcp;
+
+pub(crate) fn tcp_checks(root: &Path, node: &str) -> Vec<HealthCheck> {
+    if !monitor_id(node) || root != Path::new("/") {
+        return Vec::new();
+    }
+    tcp::collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

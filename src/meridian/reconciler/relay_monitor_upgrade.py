@@ -31,10 +31,10 @@ from meridian.ssh import ServerConnection
 REALM_CONFIG_DIR = "/etc/netmon"
 REALM_CONFIG = REALM_CONFIG_DIR + "/realm-units"
 STAGED_BINARY = MONITOR_BINARY + ".new"
-PREVIOUS_BINARY = MONITOR_BINARY + ".prev"
+PREVIOUS_BINARY = MONITOR_BINARY + ".prev-process"
 ROLLBACK_BINARY = MONITOR_BINARY + ".rollback"
 _CONFLICTS = (
-    REALM_CONFIG_DIR, STAGED_BINARY, PREVIOUS_BINARY, PREVIOUS_BINARY + ".tmp", ROLLBACK_BINARY,
+    STAGED_BINARY, PREVIOUS_BINARY, PREVIOUS_BINARY + ".tmp", ROLLBACK_BINARY,
     MONITOR_UNIT_PATH + ".d", "/run/systemd/system/netmon.service",
     "/run/systemd/system/netmon.service.d",
 )
@@ -51,6 +51,7 @@ class RelayMonitorUpgradePreview:
     target_version: str
     target_sha256: str
     realm_units: tuple[str, ...]
+    reuse_units: bool = False
 
 
 def _refuse(message: str) -> ResourceReconcileError:
@@ -191,6 +192,19 @@ def _realm_evidence(conn: ServerConnection, units: tuple[str, ...]) -> None:
             raise _refuse("Realm is not confirmed populated and unfrozen.")
 
 
+def verify_allowlist(conn: ServerConnection, units: tuple[str, ...]) -> None:
+    meta = _read(
+        conn, "test -d /etc/netmon && test ! -L /etc/netmon && stat -c '%u:%g:%a' /etc/netmon",
+        "monitor directory",
+    )
+    if meta != "0:0:755":
+        raise _refuse("Unexpected monitor directory ownership or mode.")
+    _root_file(conn, REALM_CONFIG, "644")
+    expected = "".join(unit + "\n" for unit in units)
+    if _digest(conn, REALM_CONFIG) != hashlib.sha256(expected.encode()).hexdigest():
+        raise _refuse("Installed allowlist differs from the reviewed Realm units.")
+
+
 def preview_relay_monitor_upgrade(
     cluster: ClusterConfig, client: ControlClient, conn: ServerConnection, server_ref: str,
 ) -> RelayMonitorUpgradePreview:
@@ -202,7 +216,11 @@ def preview_relay_monitor_upgrade(
         raise _refuse("The current monitor version is unknown.")
     if _read(conn, "id -u", "root SSH inspection") != "0":
         raise _refuse("Root SSH inspection is required for monitor upgrade admission.")
-    paths = " ".join(shlex.quote(path) for path in _CONFLICTS)
+    reuse_units = _version(current_version) >= (0, 2, 21)
+    if reuse_units:
+        verify_allowlist(conn, units)
+    conflicts = _CONFLICTS if reuse_units else (*_CONFLICTS, REALM_CONFIG_DIR, MONITOR_BINARY + ".prev")
+    paths = " ".join(shlex.quote(path) for path in conflicts)
     if _read(
         conn,
         f'for path in {paths}; do if test -e "$path" || test -L "$path"; then printf "%s\\n" "$path"; fi; done',
@@ -234,5 +252,5 @@ def preview_relay_monitor_upgrade(
     if _digest(conn, MONITOR_BINARY) != digest or _digest(conn, f"/proc/{pid}/exe") != digest:
         raise _refuse("The monitor binary changed during preflight.")
     return RelayMonitorUpgradePreview(
-        server_ref, node_id, revision, arch, current_version, digest, target.version, target.sha256, units,
+        server_ref, node_id, revision, arch, current_version, digest, target.version, target.sha256, units, reuse_units,
     )

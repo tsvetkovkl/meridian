@@ -37,14 +37,18 @@ def print_metadata(metadata: ServerMetadata) -> None:
         )
 
 
-def print_server_usage(servers: list[ServerUsage], attention: list[ServerAttention]) -> None:
+def print_server_usage(
+    servers: list[ServerUsage], attention: list[ServerAttention], *, names: dict[str, str] | None = None,
+) -> None:
     if console.is_json_mode() or not servers:
         return
     console.err_console.print()
     console.err_console.print("  [bold]" + escape(t("server_metadata.title")) + "[/bold]")
     reasons = {item.server_ref: item.reasons for item in attention}
-    for server in servers:
-        console.err_console.print("    [bold]" + escape(server.server_ref) + "[/bold]")
+    labels = names or {}
+    order = {ref: i for i, ref in enumerate(labels)}
+    for server in sorted(servers, key=lambda row: order.get(row.server_ref, len(order))):
+        console.err_console.print("    [bold]" + escape(labels.get(server.server_ref, server.server_ref)) + "[/bold]")
         print_metadata(server.metadata)
         if server.measurement == "not_measured":
             console.info(t("server_metadata.not_measured"))

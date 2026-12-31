@@ -12,6 +12,8 @@
 **Host behind traits** — `Exec`/`Fetch` fake host I/O and `--root` redirects paths for tests; writes stay under `/etc/netagent/` and `/usr/local/lib/netagent/`, and units match `net[a-z0-9-]*.service`, never `netagent.service`.
 **Relay process evidence is opt-in** — only host-monitor identities with a local reviewed `/etc/netmon/realm-units` list read the exact standard Realm cgroup events. Missing or malformed evidence warns; no root, D-Bus, shell, or route implication. No configuration is shipped automatically.
 
+**Relay TCP** — a local systemd credential binds a single reviewed unit to numeric loopback and next-hop sockets. Only a host monitor probes these, with no payload and bounded timeouts. Neither check proves forwarding.
+
 **Reports stay apart** — `agent/reporting.rs` builds and sends observations; the polling loop owns their cadence.
 **Revoked identities gate new streams** — block only old credential-derived emails before reviewed routing; core.json contains no revocations, while bounded retry intent follows one systemd InvocationID and clears on restart.
 ## What's done well
