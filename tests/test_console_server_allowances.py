@@ -135,3 +135,42 @@ def test_relay_card_uses_shared_server_heading_and_reachability_dot(locale: str,
     if live is not None:
         catalog = json.loads((UI_DIR / f"locales/{locale}.json").read_text())
         assert catalog["servers.realm_unverified"] in result["text"]
+
+
+@pytest.mark.parametrize("locale", ["en", "ru", "fa", "zh"])
+@pytest.mark.parametrize(("statuses", "live", "fresh", "key"), [
+    (["pass"], True, True, "realm_present"),
+    (["fail"], True, True, "realm_failed"),
+    (["warn"], True, True, "realm_unknown"),
+    (["pass", "fail"], True, True, "realm_unknown"),
+    (["pass"], False, True, "realm_unverified"),
+    (["pass"], True, False, "realm_unverified"),
+    ([], True, True, "realm_unverified"),
+])
+def test_relay_process_evidence_in_card_and_table(
+    locale: str, statuses: list[str], live: bool, fresh: bool, key: str,
+) -> None:
+    health = {
+        "checks": [{"name": "realm-processes", "status": value} for value in statuses],
+        "uptime_seconds": 3600, "disk_free_bytes": 1000000,
+    }
+    monitor = {
+        "live": live, "runtime_available": fresh, "runtime": {"health": health},
+        "last_seen_at": None, "agent_version": "0.2.21", "capacity": {"status": "not_reported"},
+    }
+    result = run_console("servers", locale, {
+        "servers": [],
+        "physical_servers": [{
+            "server_ref": "srv-relay", "name": "relay-example", "roles": ["relay"],
+            "node_ids": [], "monitor": monitor,
+        }],
+        "server_usage": [{
+            "server_ref": "srv-relay", "node_id": None, "measurement": "not_measured", "metadata": {},
+        }],
+    })
+    catalog = json.loads((UI_DIR / f"locales/{locale}.json").read_text())
+    assert result["text"].count(catalog["servers." + key]) == 2
+    if key != "realm_unverified":
+        assert result["text"].count(catalog["servers.route_unverified"]) == 2
+    if key != "realm_present":
+        assert catalog["servers.realm_present"] not in result["text"]

@@ -48,7 +48,9 @@
       if (server.monitor) {
         states.push(M.t(!server.monitor.live ? "servers.offline" :
           server.monitor.runtime_available ? "servers.host_report" : "servers.health_unavailable"));
-        states.push(M.t("servers.realm_unverified"));
+        var realm = realmEvidence(server.monitor);
+        if (realm) states.push(M.t(realm.key));
+        states.push(M.t(realm ? "servers.route_unverified" : "servers.realm_unverified"));
       } else if (server.roles.indexOf("relay") >= 0) states.push(M.t("servers.unmonitored"));
       if (!states.length) states.push(M.t("servers.unmonitored"));
       function values(read) {
@@ -293,13 +295,25 @@
       M.detailedSection(M.t("server_allowance.title"), allowanceDetails(usage, attention, billingChanged), "allowance"));
   }
 
+  function realmEvidence(monitor) {
+    var health = monitor.live && monitor.runtime_available && monitor.runtime && monitor.runtime.health;
+    if (!health || !Array.isArray(health.checks)) return null;
+    var checks = health.checks.filter(function (check) { return check && check.name === "realm-processes"; });
+    if (!checks.length) return null;
+    if (checks.length === 1 && checks[0].status === "pass") return { tone: "ok", key: "servers.realm_present" };
+    if (checks.length === 1 && checks[0].status === "fail") return { tone: "err", key: "servers.realm_failed" };
+    return { tone: "warn", key: "servers.realm_unknown" };
+  }
+
   function monitorDetails(monitor) {
+    var realm = realmEvidence(monitor);
     var health = monitor.runtime_available && monitor.runtime && monitor.runtime.health;
     return [
       h("div", { class: "server-badges" },
         M.pill(monitor.live ? "ok" : "muted", M.t(monitor.live ? "servers.online" : "servers.offline")),
-        M.pill("muted", M.t(health ? "servers.host_report" : "servers.health_unavailable"))),
-      h("p", { class: "muted small", text: M.t("servers.realm_unverified") }),
+        realm ? M.pill(realm.tone, M.t(realm.key)) :
+          M.pill("muted", M.t(health ? "servers.host_report" : "servers.health_unavailable"))),
+      h("p", { class: "muted small", text: M.t(realm ? "servers.route_unverified" : "servers.realm_unverified") }),
       h("dl", { class: "facts" },
         h("dt", { text: M.t("servers.agent") }),
         h("dd", { text: monitor.last_seen_at ? M.t("servers.seen", { when: M.ago(monitor.last_seen_at) }) : "—" }),
