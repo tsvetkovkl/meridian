@@ -195,6 +195,13 @@
     root.querySelectorAll(".server").forEach(placeHostFacts);
   };
 
+  function serverHeading(name, live) {
+    var dot = live == null ? "dot-neutral" : live ? "dot-ok" : "dot-err";
+    return h("div", { class: "server-name" },
+      h("span", { class: "dot " + dot, "aria-hidden": "true" }),
+      h("h2", { class: "mono", text: name }));
+  }
+
   function serverCard(server, usage, attention, billingChanged, physical) {
     var sync = !server.runtime_available ? M.pill("muted", M.t("servers.convergence_unavailable"))
       : server.failed && server.failed.length ? M.pill("err", M.t("servers.failed_badge")) : server.in_sync
@@ -224,9 +231,7 @@
       ] : null);
     var card = h("section", { class: "card server", "data-server": server.node_id },
       h("div", { class: "card-head" },
-        h("div", { class: "server-name" },
-          h("span", { class: "dot " + (server.live ? "dot-ok" : "dot-err"), "aria-hidden": "true" }),
-          h("h2", { class: "mono", text: server.name || server.node_id })),
+        serverHeading(server.name || server.node_id, !!server.live),
         h("span", { class: "title-row" }, M.pill("muted", physical ? physical.roles.map(function (role) { return M.t("role." + role); }).join(" / ") : M.t("role." + server.role)), M.tip(M.t("role." + server.role), M.t("tip.server_role")))),
       h("div", { class: "server-badges" },
         M.pill(server.live ? "ok" : "muted", M.t(server.live ? "servers.online" : "servers.offline")),
@@ -279,10 +284,12 @@
   function billingDate(value) { return "\u2066" + String(value || "").slice(0, 10) + "\u2069"; }
 
   function billingCard(usage, attention, billingChanged, physical) {
+    var monitor = physical && physical.monitor;
     return h("section", { class: "card server", "data-server": usage.server_ref },
-      h("div", { class: "card-head" }, h("h2", { class: "mono", text: physical ? physical.name : usage.server_ref }),
+      h("div", { class: "card-head" },
+        serverHeading(physical ? physical.name : usage.server_ref, monitor ? !!monitor.live : null),
         physical ? M.pill("muted", physical.roles.map(function (role) { return M.t("role." + role); }).join(" / ")) : null),
-      physical && physical.monitor ? monitorDetails(physical.monitor) : null,
+      monitor ? monitorDetails(monitor) : null,
       M.detailedSection(M.t("server_allowance.title"), allowanceDetails(usage, attention, billingChanged), "allowance"));
   }
 

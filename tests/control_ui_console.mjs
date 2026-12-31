@@ -137,6 +137,7 @@ w.fetch = (url, options) => {
       servers: [{ ...server, traffic_bytes: round * 1024 }] }));
   }
   if (url === 'ui/api/fleet') return Promise.resolve(reply({ servers: data?.servers || [server],
+    physical_servers: data?.physical_servers || [],
     server_usage: data?.server_usage || [], server_attention: data?.server_attention || [] }));
   throw new Error('Unexpected request: ' + url);
 };
@@ -214,6 +215,11 @@ if (mode === 'servers') {
   await settle();
   report.text = view.textContent;
   report.badges = [...view.querySelectorAll('.server-badges .pill')].map(el => el.textContent);
+  report.serverHeaders = [...view.querySelectorAll('.server > .card-head')].map(head => ({
+    name: head.querySelector('.server-name h2.mono')?.textContent,
+    dot: head.querySelector('.server-name .dot')?.className,
+    roleBelow: head.children[0]?.classList.contains('server-name') && !!head.children[1],
+  }));
   report.images = view.querySelectorAll('img').length;
   report.pwned = !!w.pwned;
   report.requests = events.filter(event => event.method);

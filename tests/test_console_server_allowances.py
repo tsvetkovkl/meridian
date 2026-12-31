@@ -102,3 +102,36 @@ def test_relay_payment_cards_say_not_measured(locale: str) -> None:
     assert catalog["server_allowance.not_measured"] in result["text"]
     assert catalog["server_allowance.payment_overdue"] in result["text"]
     assert "0 B" not in result["text"]
+
+
+@pytest.mark.parametrize(("live", "dot"), [(True, "dot-ok"), (False, "dot-err"), (None, "dot-neutral")])
+@pytest.mark.parametrize("locale", ["en", "ru", "fa", "zh"])
+def test_relay_card_uses_shared_server_heading_and_reachability_dot(locale: str, live: bool | None, dot: str) -> None:
+    monitor = None if live is None else {
+        "live": live,
+        "runtime_available": False,
+        "runtime": None,
+        "last_seen_at": None,
+        "agent_version": None,
+        "capacity": {"status": "not_reported"},
+    }
+    result = run_console("servers", locale, {
+        "servers": [],
+        "physical_servers": [{
+            "server_ref": "srv-relay",
+            "name": "relay-example",
+            "roles": ["relay"],
+            "node_ids": [],
+            "monitor": monitor,
+        }],
+        "server_usage": [{
+            "server_ref": "srv-relay",
+            "node_id": None,
+            "measurement": "not_measured",
+            "metadata": {},
+        }],
+    })
+    assert result["serverHeaders"] == [{"name": "relay-example", "dot": "dot " + dot, "roleBelow": True}]
+    if live is not None:
+        catalog = json.loads((UI_DIR / f"locales/{locale}.json").read_text())
+        assert catalog["servers.realm_unverified"] in result["text"]
