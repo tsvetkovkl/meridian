@@ -24,6 +24,7 @@ from meridian.reconciler.resources import (
     ResourceReconcileError,
     UnresolvedResourceMutation,
     observation_converges,
+    observation_shortfall,
     payload_of,
 )
 
@@ -63,7 +64,11 @@ class PeerMtuApplyCandidate:
             preflight = self.observer.inspect(action, binding)
         if preflight.next_step != "stage":
             raise ResourceReconcileError(
-                "Peer MTU stage refused: " + " ".join(preflight.observation.mismatches),
+                "Peer MTU stage refused: " + (
+                    " ".join(preflight.observation.mismatches)
+                    or observation_shortfall(action, preflight.observation)
+                    or "preflight did not authorize staging"
+                ),
                 hint="Inspect the owned route and worker; obtain a fresh review if needed. No route changed.",
             )
         conn = self.connection_for(payload.server_ref)
