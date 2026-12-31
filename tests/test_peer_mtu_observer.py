@@ -11,6 +11,7 @@ from subprocess import CompletedProcess
 from unittest.mock import MagicMock, patch
 
 from meridian.cluster import ManagedResourceBinding
+from meridian.compiler.builder import PlanBuilder
 from meridian.compiler.models import PeerMtuPayload, make_resource
 from meridian.diagnostics.peer_route_review import review_peer_route
 from meridian.diagnostics.peer_route_status import managed_route_owner
@@ -63,7 +64,9 @@ def action(mtu=1450, fingerprint=REVIEW.fingerprint) -> ResourceAction:
         server_ref="srv-exit", peer_server_ref="srv-control", source_address=SOURCE,
         peer_address=PEER, mtu=mtu, advmss=mtu - 40, review_fingerprint=fingerprint,
     )
-    resource = make_resource(peer_mtu_logical_id(payload), payload)
+    builder = PlanBuilder()
+    logical_id = builder.add(peer_mtu_logical_id(payload), payload)
+    resource = builder.resources[logical_id]
     plan_hash = "a" * 64
     return ResourceAction(
         resource=resource, generation=1, plan_hash=plan_hash, expected_hash=resource.desired_hash,
@@ -113,7 +116,10 @@ def observe(output, resource=None, *, route_snapshot=None, code=0, snapshot_code
 
 class TestPeerMtuObserver(unittest.TestCase):
     def test_matching_owned_committed_route_converges(self):
-        assert observation_converges(action(), observe(evidence(COMMITTED, [ROUTE])))
+        reviewed = action()
+        assert [condition.kind for condition in reviewed.resource.postconditions] == ["exists"]
+        assert observation_converges(reviewed, observe(evidence(COMMITTED, [ROUTE])))
+        assert not observe(evidence(COMMITTED, [ROUTE], restore=properties(False))).satisfied_postconditions
 
     def test_committed_mtu_and_fingerprint_mismatch(self):
         for desired, detail in (
@@ -239,6 +245,28 @@ class TestPeerMtuApplyCandidate(unittest.TestCase):
         self.replies(evidence(COMMITTED, [ROUTE]))
         with patch("meridian.reconciler.peer_mtu_candidate.PeerRouteControl") as control:
             assert self.candidate.apply(action(), None).remote_id == REMOTE_ID
+            control.assert_not_called()
+        self.confirm.assert_not_called()
+
+    def test_candidate_does_not_attest_unverified_postcondition(self):
+        from meridian.compiler.models import ResourcePostcondition
+
+        original = action()
+        resource = make_resource(
+            original.resource.logical_id, original.resource.payload,
+            postconditions=[ResourcePostcondition(kind="listening", target_ref=original.resource.logical_id)],
+        )
+        reviewed = ResourceAction(
+            resource=resource, generation=original.generation, plan_hash=original.plan_hash,
+            expected_hash=resource.desired_hash,
+            idempotency_key=resource_idempotency_key(
+                plan_hash=original.plan_hash, generation=original.generation, resource=resource,
+            ),
+        )
+        self.replies(evidence(COMMITTED, [ROUTE]))
+        with patch("meridian.reconciler.peer_mtu_candidate.PeerRouteControl") as control:
+            with self.assertRaisesRegex(ResourceReconcileError, "postcondition 'listening' is unmet"):
+                self.candidate.apply(reviewed, None)
             control.assert_not_called()
         self.confirm.assert_not_called()
 
@@ -861,6 +889,43 @@ class TestPeerMtuLifecycle(unittest.TestCase):
         self.confirm.assert_called_once_with("RETIRE", 90)
         assert not any(binding.active for binding in self.cluster.managed_bindings.values())
         fence.commit.assert_called_once()
+
+    def test_resume_committed_pending_generation_without_restage(self):
+        from meridian.cluster import ActionCheckpoint
+        from meridian.reconciler.resource_executor import execute_resource_plan
+        from meridian.reconciler.resources import build_resource_actions
+
+        plan = self.plan(action())
+        reviewed, = build_resource_actions(plan, 2)
+        self.cluster.pending_generation = 2
+        self.cluster.pending_plan_hash = plan.plan_hash
+        self.cluster.action_checkpoints[reviewed.idempotency_key] = ActionCheckpoint(
+            idempotency_key=reviewed.idempotency_key, resource_id=reviewed.resource.logical_id,
+            expected_hash=reviewed.expected_hash, generation=2, status="failed", attempts=1,
+            last_error="Peer MTU stage refused",
+        )
+        fence, save = MagicMock(), MagicMock()
+        fence.acquire.return_value = self.cluster.fleet_id
+        # Preflight and apply's independent observation both see the fully
+        # committed route. No stage, confirmation or SSH mutation is allowed.
+        self.replies(evidence(COMMITTED, [ROUTE]), evidence(COMMITTED, [ROUTE]))
+        with patch.object(self.lifecycle.apply_candidate, "apply") as apply:
+            result = execute_resource_plan(
+                plan, self.cluster, {}, persist=save, fence=fence,
+                peer_mtu=self.lifecycle, peer_mtu_only=True,
+            )
+            apply.assert_not_called()
+        assert result.all_succeeded and not result.changed
+        assert self.cluster.active_generation == 2
+        assert self.cluster.active_plan_hash == plan.plan_hash
+        assert self.cluster.pending_generation == 0 and not self.cluster.pending_plan_hash
+        checkpoint = self.cluster.action_checkpoints[reviewed.idempotency_key]
+        assert checkpoint.status == "succeeded" and not checkpoint.last_error
+        assert checkpoint.attempts == 1
+        assert self.cluster.managed_bindings[reviewed.resource.logical_id + "@2"].active
+        assert self.conn.run.call_count == 2
+        self.confirm.assert_not_called()
+        fence.commit.assert_called_once_with(2, plan.plan_hash)
 
     def test_interactive_preflight_failure_never_acquires_or_saves(self):
         from meridian.reconciler.resource_executor import execute_resource_plan
