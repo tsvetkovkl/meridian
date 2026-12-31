@@ -47,7 +47,9 @@ def _refuse(message: str) -> ResourceReconcileError:
     return ResourceReconcileError(message, category="user")
 
 
-def reviewed_relay(cluster: ClusterConfig, client: ControlClient, server_ref: str) -> tuple[str, int, tuple[str, ...]]:
+def reviewed_relay_topology(
+    cluster: ClusterConfig, client: ControlClient, server_ref: str,
+) -> tuple[str, int, tuple[str, ...]]:
     """Require the local fleet and service to agree on a completed, currently idle generation."""
     intent = cluster.topology_intent
     node_id = monitor_node_id(server_ref)
@@ -72,8 +74,6 @@ def reviewed_relay(cluster: ClusterConfig, client: ControlClient, server_ref: st
         or relay_monitor_candidates(revision.intent).get(node_id) != server_ref
     ):
         raise _refuse("The relay is not authorized by the applied control-service revision.")
-    if client.node(node_id) is not None:
-        raise _refuse("A monitor identity already exists; inspect it rather than enrolling again.")
     units = tuple(sorted({
         realm_service_name(binding.logical_id) + ".service"
         for binding in cluster.managed_bindings.values()
@@ -83,6 +83,14 @@ def reviewed_relay(cluster: ClusterConfig, client: ControlClient, server_ref: st
     if not units:
         raise _refuse("No active reviewed Realm hop binding was found for this relay.")
     return node_id, record.revision, units
+
+
+def reviewed_relay(cluster: ClusterConfig, client: ControlClient, server_ref: str) -> tuple[str, int, tuple[str, ...]]:
+    """First enrollment additionally requires the identity to be absent."""
+    review = reviewed_relay_topology(cluster, client, server_ref)
+    if client.node(review[0]) is not None:
+        raise _refuse("A monitor identity already exists; inspect it rather than enrolling again.")
+    return review
 
 
 def relay_https_origin(service_url: str) -> str:
