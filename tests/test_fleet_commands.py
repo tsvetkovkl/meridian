@@ -188,7 +188,9 @@ class TestFleetStatus:
         )
         with patch("meridian.commands.fleet.err_console") as console:
             _render_status(status)
-        table = next(call.args[0] for call in console.print.call_args_list if hasattr(call.args[0], "columns"))
+        table = next(
+            call.args[0] for call in console.print.call_args_list if call.args and hasattr(call.args[0], "columns")
+        )
         labels = list(table.columns[0].cells)
         assert [label.split()[0] for label in labels] == ["198.51.100.3", "198.51.100.1", "198.51.100.2"]
         assert list(table.columns[1].cells) == ["Relay", "Gateway, Control", "Exit"]
