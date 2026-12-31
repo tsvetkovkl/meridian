@@ -246,6 +246,8 @@
   "attention.reason.unused": "Never used",
   "attention.reason.stopped": "Stopped using",
   "client.label.last_traffic_node": "Last reporting node",
+  "fleet.label.server": "Server",
+  "fleet.label.role": "Role",
   "fleet.label.node": "Node",
   "fleet.label.active": "active",
   "fleet.active_report": "Active in the last report",

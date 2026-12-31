@@ -246,6 +246,8 @@
   "attention.reason.unused": "هنوز استفاده نشده",
   "attention.reason.stopped": "مدتی است استفاده نشده",
   "client.label.last_traffic_node": "آخرین گره گزارش‌دهنده",
+  "fleet.label.server": "سرور",
+  "fleet.label.role": "نقش",
   "fleet.label.node": "گره",
   "fleet.label.active": "فعال",
   "fleet.active_report": "فعال در آخرین گزارش",

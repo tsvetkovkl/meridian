@@ -246,6 +246,8 @@
   "attention.reason.unused": "Ещё не пользовался",
   "attention.reason.stopped": "Давно нет трафика",
   "client.label.last_traffic_node": "Последний узел с трафиком",
+  "fleet.label.server": "Сервер",
+  "fleet.label.role": "Роль",
   "fleet.label.node": "Узел",
   "fleet.label.active": "активны",
   "fleet.active_report": "Активны в последнем отчёте",

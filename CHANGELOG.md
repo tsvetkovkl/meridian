@@ -8,6 +8,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Fleet status and the owner console show reviewed physical servers in Relay → Gateway → Exit order, combining colocated roles and distinguishing missing evidence from measured traffic. Saved MTU/MSS routes show local server names and addresses instead of opaque references.
+
 - The normal `meridian panel --tunnel --open` automatically enables the Servers → MTU / MSS subpage for eligible interactive fleets. Browser pairing is automatic through the one-use local handoff; the origin-isolated loopback frame uses existing reviewed MTU controls, expiring confirmations and scoped apply. SSH credentials remain local; no new public API or CLI flag.
 
 - Development-only `scripts/peer_mtu_manage.py` adds a bounded interactive route commit, verified boot restore activation and explicit retirement. Failed or declined stages retain their independent rollback; ambiguous results require observation. The installed worker bundle and fleet apply restrictions are unchanged.

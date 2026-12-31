@@ -246,6 +246,8 @@
   "attention.reason.unused": "尚未使用",
   "attention.reason.stopped": "已停止使用",
   "client.label.last_traffic_node": "最近报告流量的节点",
+  "fleet.label.server": "服务器",
+  "fleet.label.role": "角色",
   "fleet.label.node": "节点",
   "fleet.label.active": "活跃",
   "fleet.active_report": "最近一次报告中的活跃用户",

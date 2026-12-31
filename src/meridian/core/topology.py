@@ -436,6 +436,15 @@ class SetupIntent(CoreModel):
             )
         )
 
+    def display_server_refs(self) -> list[str]:
+        """Physical servers in client-first role order, without changing intent order."""
+        return list(dict.fromkeys([
+            *(ref for relay in self.transparent_relays for ref in relay.hop_server_refs),
+            *(gateway.server_ref for gateway in self.routing_gateways),
+            *(exit_.server_ref for exit_ in self.exits),
+            self.control.server_ref,
+        ]))
+
     def relay_destination(
         self, relay: TransparentRelayIntent
     ) -> tuple[ExitIntent | RoutingGatewayIntent, ProtocolPathIntent]:

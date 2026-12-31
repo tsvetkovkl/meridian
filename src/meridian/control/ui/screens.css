@@ -323,3 +323,10 @@
 .peer-mtu-connect { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
 .peer-mtu-connect label { display: grid; gap: 6px; flex: 1 1 240px; }
 .peer-mtu-frame { display: block; width: 100%; height: min(78vh, 980px); min-height: 520px; border: 0; border-radius: 12px; }
+
+/* Physical inventory is shared by Overview and Servers; scroll only the table on narrow screens. */
+.physical-server-table { overflow-x: auto; min-inline-size: 0; margin-block-end: var(--space-4); }
+.overview-fleet > .physical-server-table { grid-column: 1 / -1; margin: 0 var(--space-4) var(--space-4); }
+.physical-servers { border-collapse: collapse; width: 100%; font-size: .875rem; }
+.physical-servers th, .physical-servers td { padding: .65rem .75rem; text-align: start; border-block-end: 1px solid var(--b1); }
+.physical-servers thead th { color: var(--t2); white-space: nowrap; }

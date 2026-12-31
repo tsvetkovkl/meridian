@@ -76,7 +76,7 @@ class LocalMtuBackend:
 
         cluster, intent, registry = self.load()
         servers = []
-        for ref in sorted(intent.declared_server_refs()):
+        for ref in intent.display_server_refs():
             entry = registry.find(ref)
             if entry is None:
                 continue
@@ -85,8 +85,10 @@ class LocalMtuBackend:
             except ValueError:
                 continue
             servers.append((ref, f"{entry.name or ref} ({entry.host})"))
+        labels = dict(servers)
         routes = [
-            f"{route.source_server_ref} → {route.peer_server_ref}: MTU {route.mtu}, MSS {route.mtu - 40}"
+            f"{labels.get(route.source_server_ref, route.source_server_ref)} → "
+            f"{labels.get(route.peer_server_ref, route.peer_server_ref)}: MTU {route.mtu}, MSS {route.mtu - 40}"
             for route in intent.peer_mtu
         ]
         if cluster.pending_plan_hash:

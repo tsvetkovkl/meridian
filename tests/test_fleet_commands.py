@@ -14,8 +14,8 @@ import pytest
 import typer
 
 from meridian.cluster import ClusterConfig, PanelConfig
-from meridian.commands.fleet import run_inventory, run_status
-from meridian.core.fleet import FleetTopology, TopologyNode, TopologyPanel, TopologyRelay
+from meridian.commands.fleet import _render_status, run_inventory, run_status
+from meridian.core.fleet import FleetTopology, TopologyNode, TopologyPanel, TopologyRelay, build_fleet_status
 from meridian.remnawave import Node, RemnawaveAuthError, RemnawaveError, User
 from tests.support.topology import panel_mock
 
@@ -179,6 +179,22 @@ def _panel(*, ping_ok: bool = True, nodes=(), users=()) -> MagicMock:
 
 
 class TestFleetStatus:
+    def test_human_status_groups_physical_servers_and_orders_entry_first(self) -> None:
+        topology = _fleet_topology()
+        topology.nodes[0] = topology.nodes[0].model_copy(update={"role": "routing_gateway"})
+        status = build_fleet_status(
+            topology, panel_healthy=True, api_nodes=[_api_node(_UUID_A)],
+            relay_health={("198.51.100.3", 443): True},
+        )
+        with patch("meridian.commands.fleet.err_console") as console:
+            _render_status(status)
+        table = next(call.args[0] for call in console.print.call_args_list if hasattr(call.args[0], "columns"))
+        labels = list(table.columns[0].cells)
+        assert [label.split()[0] for label in labels] == ["198.51.100.3", "198.51.100.1", "198.51.100.2"]
+        assert list(table.columns[1].cells) == ["Relay", "Gateway, Control", "Exit"]
+        assert "route unverified" in list(table.columns[2].cells)[0]
+        assert list(table.columns[3].cells)[0] == list(table.columns[3].cells)[2] == "—"
+
     def test_status_healthy_panel(self) -> None:
         panel = _panel(nodes=[_api_node(_UUID_A), _api_node(_UUID_B)])
 

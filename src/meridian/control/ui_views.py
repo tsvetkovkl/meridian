@@ -13,7 +13,7 @@ from typing import Any, Literal
 import segno
 
 from meridian.control.service import ControlService
-from meridian.control.ui_models import FleetView, ServerView, ShareView
+from meridian.control.ui_models import FleetView, PhysicalServerView, ServerView, ShareView
 from meridian.core.attention import AttentionThresholds, derive_server_attention
 from meridian.core.telegram_web_proxy import TelegramWebProxySummary
 
@@ -30,6 +30,39 @@ def applied_intent(service: ControlService) -> tuple[int | None, dict[str, Any]]
     """The newest applied revision's number and intent, or (None, {}) before the first."""
     view = service.people.intent()
     return view.revision, view.intent
+
+
+def physical_server_views(intent: dict[str, Any]) -> list[PhysicalServerView]:
+    """Group reviewed roles once per server, ordered from entry to exit."""
+    by_ref: dict[str, PhysicalServerView] = {}
+
+    def add(
+        ref: Any, name: Any, role: Literal["relay", "gateway", "exit", "control"], node_id: Any = None
+    ) -> None:
+        if not isinstance(ref, str) or not ref:
+            return
+        if ref not in by_ref:
+            by_ref[ref] = PhysicalServerView(server_ref=ref, name=str(name or ref), roles=[])
+        row = by_ref[ref]
+        if role not in row.roles:
+            row.roles.append(role)
+        if isinstance(node_id, str) and node_id and node_id not in row.node_ids:
+            row.node_ids.append(node_id)
+
+    for relay in _items(intent, "transparent_relays"):
+        hops = relay.get("hop_server_refs")
+        if isinstance(hops, list):
+            for position, ref in enumerate(hops, start=1):
+                name = relay.get("id") or ref
+                add(ref, name if position == 1 else f"{name} · {position}", "relay")
+    for gateway in _items(intent, "routing_gateways"):
+        add(gateway.get("server_ref"), gateway.get("id"), "gateway", gateway.get("id"))
+    for exit_ in _items(intent, "exits"):
+        add(exit_.get("server_ref"), exit_.get("name") or exit_.get("id"), "exit", exit_.get("id"))
+    control = intent.get("control")
+    if isinstance(control, dict):
+        add(control.get("server_ref"), None, "control")
+    return list(by_ref.values())
 
 
 def fleet_view(service: ControlService) -> FleetView:
@@ -86,6 +119,7 @@ def fleet_view(service: ControlService) -> FleetView:
         display_names=display_names,
         intent_revision=number,
         servers=servers,
+        physical_servers=physical_server_views(intent),
     )
 
 

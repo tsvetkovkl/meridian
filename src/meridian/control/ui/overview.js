@@ -97,12 +97,18 @@
 
     function drawFleet(data, active, total, needsAttention, trafficState) {
       var serverCount = (data.fleet.servers || []).length;
+      var physical = data.fleet.physical_servers || [];
+      var unverified = physical.some(function (server) {
+        return server.roles.indexOf("relay") >= 0 || !server.node_ids.length || server.node_ids.some(function (id) {
+          return !(data.fleet.servers || []).some(function (node) { return node.node_id === id; });
+        });
+      });
       var forms = { one: "overview.health_attention_one", few: "overview.health_attention_few" };
       var form = new Intl.PluralRules(M.i18n.locale()).select(needsAttention);
-      var healthKey = !serverCount ? "overview.no_servers" : needsAttention
+      var healthKey = !serverCount && !physical.length ? "overview.no_servers" : needsAttention
         ? M.has(forms, form) ? forms[form] : "overview.health_attention"
-        : serverCount === 1 ? "overview.health_one" : "overview.health_all";
-      var healthKind = needsAttention ? "warn" : serverCount ? "success" : "neutral";
+        : unverified ? "overview.health_partial" : serverCount === 1 ? "overview.health_one" : "overview.health_all";
+      var healthKind = needsAttention ? "warn" : unverified ? "neutral" : serverCount ? "success" : "neutral";
       var traffic = trafficState.data;
       var used = traffic ? traffic.daily.reduce(function (sum, day) { return sum + day.bytes; }, 0) : null;
       var historyOff = trafficState.error && trafficState.error.code === "history_off";
@@ -129,6 +135,7 @@
               : h("span", { class: "muted small", "data-history-unavailable": "", text: M.t(historyOff ? "overview.history_off" : "overview.history_unavailable") }),
             trafficState.stale ? h("span", { class: "muted small", "data-history-stale": "", text: M.t("overview.history_stale") }) : null),
             M.t("tip.counted_traffic"))),
+        physical.length ? M.physicalServerTable(data.fleet) : null,
       ]);
     }
 

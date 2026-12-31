@@ -68,6 +68,13 @@ class TestBrowserBackend(unittest.TestCase):
         plan = self.compile(draft.to_intent())
         return SimpleNamespace(plan=plan, review_hash=plan.plan_hash, retiring=())
 
+    def test_inventory_uses_ordered_friendly_labels_for_saved_routes(self):
+        preview = self.backend.review(self.direction, "add")
+        self.cluster.topology_intent = preview.intent
+        servers, routes = self.backend.inventory()
+        self.assertEqual(servers, [("srv-exit", f"exit ({SOURCE})"), ("srv-control", f"control ({PEER})")])
+        self.assertEqual(routes, [f"exit ({SOURCE}) → control ({PEER}): MTU 1450, MSS 1410"])
+
     def test_review_reuses_real_fingerprint_and_scoped_runtime(self):
         preview = self.backend.review(self.direction, "add")
         route, = preview.intent.peer_mtu

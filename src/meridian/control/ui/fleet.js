@@ -25,6 +25,44 @@
 
   // -- servers --------------------------------------------------------------------------------
 
+  // A listener without an agent has no runtime or traffic evidence in this service.
+  M.physicalServerTable = function (fleet) {
+    var physical = fleet.physical_servers || [];
+    if (!physical.length) return null;
+    var nodes = fleet.servers || [];
+    var rows = physical.map(function (server) {
+      var members = server.node_ids.map(function (id) {
+        return nodes.find(function (node) { return node.node_id === id; });
+      });
+      var states = members.map(function (node) {
+        if (!node) return M.t("servers.health_unavailable");
+        if (!node.live) return M.t("servers.offline");
+        if (!node.runtime_available || !node.runtime || !node.runtime.health) return M.t("servers.health_unavailable");
+        if ((node.failed || []).length) return M.t("servers.failed_badge");
+        var health = node.runtime.health;
+        var state = health.status === "healthy" && (health.checks || []).some(function (check) {
+          return check.status !== "pass";
+        }) ? "degraded" : health.status;
+        return M.t("servers.health_" + state) + " · " + M.t(node.in_sync ? "servers.in_sync" : "servers.applying");
+      });
+      if (server.roles.indexOf("relay") >= 0) states.push(M.t("servers.unmonitored"));
+      if (!states.length) states.push(M.t("servers.unmonitored"));
+      function values(read) {
+        return members.length ? members.map(function (node) { return node ? read(node) : "—"; }).join(" / ") : "—";
+      }
+      return h("tr", { "data-physical-server": server.server_ref },
+        h("th", { scope: "row" }, h("bdi", { text: server.name })),
+        h("td", { text: server.roles.map(function (role) { return M.t("role." + role); }).join(" / ") }),
+        h("td", { text: states.join(" / ") }),
+        h("td", { text: values(function (node) { return node.traffic_counting_since || node.traffic_bytes > 0 ? M.bytes(node.traffic_bytes) : "—"; }) }),
+        h("td", { text: values(function (node) { return node.active_users == null ? "—" : M.count(node.active_users); }) }));
+    });
+    return h("div", { class: "physical-server-table" }, h("table", { class: "physical-servers" },
+      h("thead", {}, h("tr", {}, ["role.node", "servers.role", "people.filter_status", "servers.traffic", "servers.active_users"].map(function (key) {
+        return h("th", { scope: "col", text: M.t(key) });
+      }))), h("tbody", {}, rows)));
+  };
+
   M.renderServers = function (view, selectedServer, selectedSection) {
     if (!selectedServer && selectedSection === "mtu") return M.renderPeerMtu(view);
     var disclosureState = new Map(), firstDraw = true;
@@ -68,13 +106,22 @@
           var finding = attention.find(function (row) { return row.server_ref === item.server_ref; });
           return finding ? finding.reasons : [];
         }
+        var physical = fleet.physical_servers || [];
+        function physicalFor(id, ref) {
+          return physical.find(function (item) { return item.server_ref === ref || item.node_ids.indexOf(id) >= 0; });
+        }
         var all = servers.map(function (server) {
           var item = usage.find(function (row) { return row.node_id === server.node_id; });
-          return serverCard(server, item, item ? reasons(item) : [], billingChanged);
+          return serverCard(server, item, item ? reasons(item) : [], billingChanged, physicalFor(server.node_id, item && item.server_ref));
         });
         usage.filter(function (item) {
           return !item.node_id || !servers.some(function (server) { return server.node_id === item.node_id; });
-        }).forEach(function (item) { all.push(billingCard(item, reasons(item), billingChanged)); });
+        }).forEach(function (item) { all.push(billingCard(item, reasons(item), billingChanged, physicalFor(null, item.server_ref))); });
+        function rank(card) {
+          var member = physicalFor(card.dataset.server, card.dataset.server);
+          return member ? physical.indexOf(member) : physical.length;
+        }
+        all.sort(function (a, b) { return rank(a) - rank(b); });
         all.forEach(function (card) {
           var states = disclosureState.get(card.dataset.server);
           if (states) card.querySelectorAll("[data-mode-section], .capacity-history, .secondary-actions").forEach(function (detail) {
@@ -95,8 +142,8 @@
             }
           }
         });
-        M.mount(cards, all.length ? h("div", { class: "cards" }, all)
-          : h("div", { class: "empty" }, h("p", { text: M.t("servers.empty") })));
+        M.mount(cards, [M.physicalServerTable(fleet), all.length ? h("div", { class: "cards" }, all)
+          : physical.length ? null : h("div", { class: "empty" }, h("p", { text: M.t("servers.empty") }))]);
         if (focusRef) {
           var trigger = Array.from(cards.querySelectorAll("[data-billing-edit]")).find(function (b) {
             return b.dataset.billingEdit === focusRef;
@@ -144,7 +191,7 @@
     root.querySelectorAll(".server").forEach(placeHostFacts);
   };
 
-  function serverCard(server, usage, attention, billingChanged) {
+  function serverCard(server, usage, attention, billingChanged, physical) {
     var sync = !server.runtime_available ? M.pill("muted", M.t("servers.convergence_unavailable"))
       : server.failed && server.failed.length ? M.pill("err", M.t("servers.failed_badge")) : server.in_sync
       ? M.pill("ok", M.t("servers.in_sync"))
@@ -176,7 +223,7 @@
         h("div", { class: "server-name" },
           h("span", { class: "dot " + (server.live ? "dot-ok" : "dot-err"), "aria-hidden": "true" }),
           h("h2", { class: "mono", text: server.name || server.node_id })),
-        h("span", { class: "title-row" }, M.pill("muted", M.t("role." + server.role)), M.tip(M.t("role." + server.role), M.t("tip.server_role")))),
+        h("span", { class: "title-row" }, M.pill("muted", physical ? physical.roles.map(function (role) { return M.t("role." + role); }).join(" / ") : M.t("role." + server.role)), M.tip(M.t("role." + server.role), M.t("tip.server_role")))),
       h("div", { class: "server-badges" },
         M.pill(server.live ? "ok" : "muted", M.t(server.live ? "servers.online" : "servers.offline")),
         M.pill({ healthy: "ok", degraded: "warn", unhealthy: "err", unavailable: "muted" }[healthStatus],
@@ -227,9 +274,10 @@
 
   function billingDate(value) { return "\u2066" + String(value || "").slice(0, 10) + "\u2069"; }
 
-  function billingCard(usage, attention, billingChanged) {
+  function billingCard(usage, attention, billingChanged, physical) {
     return h("section", { class: "card server", "data-server": usage.server_ref },
-      h("div", { class: "card-head" }, h("h2", { class: "mono", text: usage.server_ref })),
+      h("div", { class: "card-head" }, h("h2", { class: "mono", text: physical ? physical.name : usage.server_ref }),
+        physical ? M.pill("muted", physical.roles.map(function (role) { return M.t("role." + role); }).join(" / ")) : null),
       M.detailedSection(M.t("server_allowance.title"), allowanceDetails(usage, attention, billingChanged), "allowance"));
   }
 

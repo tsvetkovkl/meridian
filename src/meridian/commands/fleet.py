@@ -18,7 +18,7 @@ from meridian.commands.server_display import print_metadata, print_server_usage
 from meridian.console import err_console, error_context, fail, is_json_mode, warn
 from meridian.control_access import fleet_panel
 from meridian.core.errors import LocalStateError, MeridianError
-from meridian.core.fleet import FleetStatus, TopologyRelay
+from meridian.core.fleet import FleetStatus, ServerInventory, TopologyRelay
 from meridian.core.models import ErrorModel, Summary
 from meridian.core.output import OperationContext, command_envelope
 from meridian.core.services.fleet import collect_fleet_inventory, collect_fleet_status
@@ -124,7 +124,7 @@ def _run_inventory(*, operation: OperationContext) -> None:
 
     err_console.print()
     err_console.print("  [bold]Servers[/bold]")
-    for server in inventory.servers:
+    for server in sorted(inventory.servers, key=_server_order):
         roles = ",".join(server.roles)
         hops = ", ".join(
             f"{escape(hop.chain)} hop {hop.position}{' (entry)' if hop.advertised else ''}: {hop.health}"
@@ -161,47 +161,78 @@ def _run_inventory(*, operation: OperationContext) -> None:
         raise typer.Exit(exit_code)
 
 
+def _server_order(server: ServerInventory) -> tuple[int, int]:
+    if "relay" in server.roles:
+        return (0, min((hop.position for hop in server.relay_hops), default=1))
+    if "routing_gateway" in server.roles:
+        return (1, 0)
+    if "exit" in server.roles:
+        return (2, 0)
+    return (3, 0)
+
+
 def _render_status(status: FleetStatus) -> None:
     """Render fleet status for humans from the typed core result."""
     err_console.print()
     panel_state = "[green]healthy[/green]" if status.panel.healthy else "[red]UNREACHABLE[/red]"
     err_console.print(f"  [bold]Panel[/bold]   {escape(status.panel.url)} {panel_state}")
 
-    if status.nodes:
+    if status.servers:
         from rich.table import Table
 
         err_console.print()
-        err_console.print("  [bold]Nodes[/bold]")
+        err_console.print("  [bold]Servers[/bold]")
         table = Table(
             box=None, padding=(0, 1), caption=t("fleet.active_report") + "\n" + t("server_metadata.approximate")
         )
-        table.add_column(t("fleet.label.node"))
+        table.add_column(t("fleet.label.server"))
+        table.add_column(t("fleet.label.role"))
         table.add_column(t("client.label.status"))
         table.add_column(t("client.label.traffic"))
         table.add_column(t("fleet.label.active"), justify="right")
 
-        for node in status.nodes:
-            label = escape(node.name or node.ip)
-            role = "  [dim](panel)[/dim]" if node.is_panel_host else ""
-            if node.role == "routing_gateway":
-                role += "  [dim](routing gateway)[/dim]"
-
-            if node.status == "connected":
-                xray = f"  Xray {escape(node.xray_version)}" if node.xray_version else ""
-                state = f"[green]connected[/green]{xray}"
-            elif node.status == "disabled":
-                state = "[dim]disabled[/dim]"
-            elif node.status == "disconnected":
-                state = "[red]DISCONNECTED[/red]"
-            elif node.status == "failed":
-                state = "[red]FAILED[/red] [dim]meridian check[/dim]"
-            else:
-                state = "[dim]unknown[/dim]"
+        for server in sorted(status.servers, key=_server_order):
+            states, traffic, active = [], [], []
+            for relay in status.relays:
+                if relay.ip != server.ip:
+                    continue
+                target = escape(relay.exit_node_name or relay.exit_node_ip)
+                if relay.healthy is True:
+                    state = "[green]reachable[/green] [dim](route unverified)[/dim]"
+                elif relay.healthy is False:
+                    state = "[red]UNREACHABLE[/red]"
+                else:
+                    state = "[dim]unknown[/dim]"
+                states.append(f"listener :{relay.port} → {target}: {state}")
+            if "relay" in server.roles and not any(relay.ip == server.ip for relay in status.relays):
+                states.append("[dim]not externally probed[/dim]")
+            for node in status.nodes:
+                if node.ip != server.ip:
+                    continue
+                if node.status == "connected":
+                    xray = f"  Xray {escape(node.xray_version)}" if node.xray_version else ""
+                    state = f"[green]connected[/green]{xray}"
+                elif node.status == "disabled":
+                    state = "[dim]disabled[/dim]"
+                elif node.status == "disconnected":
+                    state = "[red]DISCONNECTED[/red]"
+                elif node.status == "failed":
+                    state = "[red]FAILED[/red] [dim]meridian check[/dim]"
+                else:
+                    state = "[dim]unknown[/dim]"
+                states.append(state)
+                traffic.append(format_traffic(node.traffic_bytes) if node.live is not None else "—")
+                active.append(str(node.active_users) if node.active_users is not None else "—")
+            if "panel" in server.roles:
+                states.append(f"Panel: {panel_state}")
+            role_names = {"relay": "Relay", "routing_gateway": "Gateway", "exit": "Exit", "panel": "Control"}
+            roles = ", ".join(label for role, label in role_names.items() if role in server.roles)
             table.add_row(
-                f"{escape(node.ip)}  {label}{role}",
-                state,
-                format_traffic(node.traffic_bytes),
-                str(node.active_users) if node.active_users is not None else "-",
+                f"{escape(server.ip)}  {escape(server.name or server.id)}",
+                roles,
+                "\n".join(states) or "—",
+                "\n".join(traffic) or "—",
+                "\n".join(active) or "—",
             )
         err_console.print(table)
         for node in status.nodes:
@@ -235,22 +266,6 @@ def _render_status(status: FleetStatus) -> None:
                 if node.runtime_available:
                     for error in node.errors or node.failed:
                         err_console.print(f"      {escape(error)}")
-
-    if status.relays:
-        err_console.print()
-        err_console.print("  [bold]Relays[/bold]")
-
-        for relay in status.relays:
-            label = escape(relay.name or relay.ip)
-            target_label = escape(relay.exit_node_name or relay.exit_node_ip)
-            if relay.healthy is True:
-                relay_state = "[green]reachable[/green] [dim](route unverified)[/dim]"
-            elif relay.healthy is False:
-                relay_state = "[red]UNREACHABLE[/red]"
-            else:
-                relay_state = "[dim]unknown[/dim]"
-
-            err_console.print(f"    {escape(relay.ip)}  {label} -> {target_label}  listener: {relay_state}")
 
     print_server_usage(status.server_usage, status.server_attention)
     if status.sources.server_usage == "unavailable":

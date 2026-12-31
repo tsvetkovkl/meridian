@@ -111,6 +111,15 @@ class ServerView(NodeTrafficEvidence):
     )
 
 
+class PhysicalServerView(CoreModel):
+    """Reviewed physical server membership, separate from runtime agent evidence."""
+
+    server_ref: str
+    name: str
+    roles: list[Literal["relay", "gateway", "exit", "control"]]
+    node_ids: list[str] = Field(default_factory=list)
+
+
 class FleetView(CoreModel):
     """Applied fleet topology and public service names beside the administrative API."""
 
@@ -119,6 +128,7 @@ class FleetView(CoreModel):
     display_names: dict[str, str]
     intent_revision: int | None
     servers: list[ServerView]
+    physical_servers: list[PhysicalServerView] = Field(default_factory=list, exclude_if=lambda value: not value)
     server_usage: list[ServerUsage] = Field(default_factory=list)
     server_attention: list[ServerAttention] = Field(default_factory=list)
 
