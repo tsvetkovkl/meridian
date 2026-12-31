@@ -8,7 +8,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
-- Internal host-monitor enrollment boundary for reviewed standalone relays. Existing agent host-capacity reports can be accepted without granting Xray specs, commands, or user traffic accounting; the owner console shows host-only reports with the same server heading and agent reachability indicator as other roles, without treating them as Realm health or user traffic. The agent has an opt-in read-only cgroup process check for explicitly reviewed Realm units; configuration deployment, UI integration and route testing remain separate.
+- Internal host-monitor enrollment boundary for reviewed standalone relays. Existing agent host-capacity reports can be accepted without granting Xray specs, commands, or user traffic accounting; the owner console shows host-only reports with the same server heading and agent reachability indicator as other roles, without treating them as Realm health or user traffic. The agent has an opt-in read-only cgroup process check for explicitly reviewed Realm units. An explicit DEV-only monitor upgrade deploys that allowlist while preserving enrollment and keeping a verified previous image; UI integration and route testing remain separate.
 
 - Fleet status and the owner console show reviewed physical servers in Relay → Gateway → Exit order, combining colocated roles and distinguishing missing evidence from measured traffic. Saved MTU/MSS routes show local server names and addresses instead of opaque references.
 

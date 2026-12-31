@@ -31,8 +31,9 @@ REALM_CONFIG_DIR = "/etc/netmon"
 REALM_CONFIG = REALM_CONFIG_DIR + "/realm-units"
 STAGED_BINARY = MONITOR_BINARY + ".new"
 PREVIOUS_BINARY = MONITOR_BINARY + ".prev"
+ROLLBACK_BINARY = MONITOR_BINARY + ".rollback"
 _CONFLICTS = (
-    REALM_CONFIG_DIR, STAGED_BINARY, PREVIOUS_BINARY, PREVIOUS_BINARY + ".tmp",
+    REALM_CONFIG_DIR, STAGED_BINARY, PREVIOUS_BINARY, PREVIOUS_BINARY + ".tmp", ROLLBACK_BINARY,
     MONITOR_UNIT_PATH + ".d", "/run/systemd/system/netmon.service",
     "/run/systemd/system/netmon.service.d",
 )
@@ -64,16 +65,20 @@ def _read(conn: ServerConnection, command: str, what: str, *, sensitive: bool = 
 
 def _status(client: ControlClient, node_id: str) -> NodeStatus:
     status = client.node(node_id)
-    if (
+    if not _is_host_report(status, node_id) or status is None:
+        raise _refuse("A fresh enrolled host-only monitor report is required.")
+    return status
+
+
+def _is_host_report(status: NodeStatus | None, node_id: str) -> bool:
+    return not (
         status is None or status.node_id != node_id or not status.runtime_available()
         or status.runtime is None or status.runtime.versions.xray is not None
         or status.revision is not None or status.spec_sha256 is not None
         or status.applied is not None or status.reported is not None or status.failed
         or status.capacity.status != "current" or not status.agent_version
         or status.runtime.versions.agent != status.agent_version
-    ):
-        raise _refuse("A fresh enrolled host-only monitor report is required.")
-    return status
+    )
 
 
 def _version(version: str) -> tuple[int, int, int]:

@@ -1,6 +1,6 @@
 # scripts — Repository automation
 ## Design decisions
-- `relay_monitor_upgrade.py` previews an already enrolled DEV monitor only. No configuration writes, binary staging, restart or enrollment; actual upgrade remains separate.
+- `relay_monitor_upgrade.py` previews an already enrolled DEV monitor only. Default is read-only. Explicit `--upgrade` requires typing the selected server reference, repeats the preview and stages the verified monitor build and local Realm allowlist before restarting only Netmon. Preserves its registration, leaves the previous image for recovery, and refuses blind retries after an unknown outcome.
 - `relay_monitor_install.py` repeats preflight and requires explicit interactive confirmation for first installation only; updates/removal and integration with ordinary apply remain separate.
 - `relay_monitor_check.py` is a read-only DEV check against the saved fleet and SSH registry; it never grants enrollment or changes the host.
 - **Peer MTU management (DEV only)** — `peer_mtu_manage.py SOURCE PEER apply --mtu N --review HASH` requires an explicit selected fleet, root SSH and an interactive confirmation before commit. Checks installed bytes, the exact owned route, rollback timer and DF reachability. `activate` resumes verification of boot enablement for a matching committed route; `retire` disables restore before invoking the ownership-aware worker. Do not run concurrent management commands or edit the route externally. Unknown outcomes require observation; no automatic retry. No fleet apply integration or performance guarantee.
