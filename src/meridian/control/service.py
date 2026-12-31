@@ -37,6 +37,7 @@ from meridian.control.devices import DeviceLedger, HeaderReader
 from meridian.control.enrollment import NodeAuthority
 from meridian.control.errors import ServiceError
 from meridian.control.events import EventLedger
+from meridian.control.host_monitors import HostMonitors
 from meridian.control.languages import LanguageLedger
 from meridian.control.models import (
     ClientEndpoint,
@@ -165,6 +166,7 @@ class ControlService:
         self.notices = NoticeLedger(self._store, self.events, read_user=self.get_user, clock=clock)
         self.languages = LanguageLedger(self._store, self.events)
         self.people = PeopleQueryEngine(self._store, clock=clock)
+        self.host_monitors = HostMonitors(self._store)
         self.access = AccessProfileLedger(self._store, read_user=self._require_user, read_users=self.list_users)
         self.delivery = DeliveryPolicyLedger(
             self._store,
@@ -296,6 +298,7 @@ class ControlService:
     def put_node_spec(self, node_id: str, spec: NodeSpec) -> NodeStatus:
         body = spec.model_dump(mode="json")
         with self._transaction():
+            self.host_monitors.refuse_workload(node_id)
             self._ensure_node(node_id)
             self._db.execute(
                 "UPDATE nodes SET spec = ?, spec_sha256 = ? WHERE node_id = ?",
@@ -327,6 +330,7 @@ class ControlService:
 
     def grant_enrollment(self, node_id: str) -> EnrollmentGrant:
         with self._transaction():
+            self.host_monitors.prepare_enrollment(node_id, self.people.intent().intent)
             self._ensure_node(node_id)
         return self.authority.grant_enrollment(node_id)
 
@@ -389,7 +393,9 @@ class ControlService:
         return [self.node_status(str(row["node_id"])) for row in rows]
 
     def issue_command(self, node_id: str, request: CommandRequest) -> NodeCommandRecord:
-        return self.commands.issue(node_id, request)
+        with self._lock:
+            self.host_monitors.refuse_workload(node_id)
+            return self.commands.issue(node_id, request)
 
     def cut_off_user(self, username: str, *, reissue: bool = False) -> UserCutOffMutation:
         return self.cutoffs.change(username, self.reissue_user if reissue else self.delete_user)
@@ -413,8 +419,9 @@ class ControlService:
             self._touch(node_id)
             while True:
                 row = self._node(node_id)
-                document = row["document"] if row is not None else None
-                commands = self.commands.pending(node_id, capabilities) if row is not None else []
+                workload = row is not None and self.host_monitors.server_ref(node_id) is None
+                document = row["document"] if workload and row is not None else None
+                commands = self.commands.pending(node_id, capabilities) if workload else []
                 newer = row is not None and document and _differs(request.have, self.fleet_epoch, row)
                 if newer or commands:
                     if recheck is not None:
@@ -442,6 +449,18 @@ class ControlService:
             raise ServiceError("invalid_request", "The report names another node or fleet.", 400)
         applied = report.applied
         with self._transaction():
+            if self.host_monitors.server_ref(node_id) is not None and (
+                applied is not None
+                or report.target is not None
+                or report.resources
+                or report.user_flow_blocking is not None
+                or report.versions.xray is not None
+                or (
+                    report.capacity is not None
+                    and (report.capacity.xray is not None or report.capacity.inbound_connections is not None)
+                )
+            ):
+                raise ServiceError("invalid_request", "Host monitor report contains workload evidence.", 400)
             self._db.execute(
                 "UPDATE nodes SET applied_revision = ?, applied_sha256 = ?, last_seen_at = ?, agent_version = ?,"
                 " report = ?, report_seen_at = ? WHERE node_id = ?",
@@ -603,6 +622,7 @@ class ControlService:
         """
         moment = now or self.now()
         with self._transaction():
+            self.host_monitors.refuse_workload(node_id)
             # Counters of a user the service never had would only grow the database.
             known = {row[0] for row in self._db.execute("SELECT user_id FROM users")}
             report = report.model_copy(update={"users": [user for user in report.users if user.user_id in known]})

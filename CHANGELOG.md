@@ -8,6 +8,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Internal host-monitor enrollment boundary for reviewed standalone relays. Existing agent host-capacity reports can be accepted without granting Xray specs, commands, or user traffic accounting; the owner console shows host-only reports without treating them as Realm health or user traffic. Deployment and Realm service checks are not yet enabled.
+
 - Fleet status and the owner console show reviewed physical servers in Relay → Gateway → Exit order, combining colocated roles and distinguishing missing evidence from measured traffic. Saved MTU/MSS routes show local server names and addresses instead of opaque references.
 
 - The normal `meridian panel --tunnel --open` automatically enables the Servers → MTU / MSS subpage for eligible interactive fleets. Browser pairing is automatic through the one-use local handoff; the origin-isolated loopback frame uses existing reviewed MTU controls, expiring confirmations and scoped apply. SSH credentials remain local; no new public API or CLI flag.

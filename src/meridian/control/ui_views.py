@@ -13,7 +13,8 @@ from typing import Any, Literal
 import segno
 
 from meridian.control.service import ControlService
-from meridian.control.ui_models import FleetView, PhysicalServerView, ServerView, ShareView
+from meridian.control.host_monitors import relay_monitor_candidates
+from meridian.control.ui_models import FleetView, HostMonitorView, PhysicalServerView, ServerView, ShareView
 from meridian.core.attention import AttentionThresholds, derive_server_attention
 from meridian.core.telegram_web_proxy import TelegramWebProxySummary
 
@@ -84,8 +85,23 @@ def fleet_view(service: ControlService) -> FleetView:
         for spec in settings.telegram_web_proxies
     }
     servers: list[ServerView] = []
+    physical = physical_server_views(intent)
+    candidates = relay_monitor_candidates(intent)
+    monitors: dict[str, HostMonitorView] = {}
     moment = datetime.fromisoformat(service.now())
     for status in service.list_nodes():
+        monitor_ref = service.host_monitors.server_ref(status.node_id)
+        if monitor_ref is not None:
+            if candidates.get(status.node_id) == monitor_ref:
+                monitors[monitor_ref] = HostMonitorView(
+                    live=status.is_live(moment),
+                    last_seen_at=status.last_seen_at,
+                    agent_version=status.agent_version,
+                    runtime=status.runtime,
+                    runtime_available=status.runtime_available(moment),
+                    capacity=service.capacity.view(status.node_id),
+                )
+            continue
         role, region, display_name = roles.get(status.node_id, ("node", "", ""))
         applied = status.applied.revision if status.applied else None
         servers.append(
@@ -119,7 +135,7 @@ def fleet_view(service: ControlService) -> FleetView:
         display_names=display_names,
         intent_revision=number,
         servers=servers,
-        physical_servers=physical_server_views(intent),
+        physical_servers=[row.model_copy(update={"monitor": monitors.get(row.server_ref)}) for row in physical],
     )
 
 

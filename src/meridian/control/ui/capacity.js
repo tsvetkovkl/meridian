@@ -18,7 +18,7 @@
   function utc(value) { return "\u2066" + String(value).slice(0, 16).replace("T", " ") + "\u2069"; }
   function fact(label, value) { return [h("dt", { text: M.t(label) }), h("dd", { text: value })]; }
 
-  M.serverCapacity = function (capacity) {
+  M.serverCapacity = function (capacity, hostOnly) {
     var data = capacity || { status: "not_reported" };
     var status = M.has(states, data.status) ? data.status : "unavailable";
     var values = data.values;
@@ -40,8 +40,8 @@
           ? M.t("capacity.memory_fraction", { used: bytes(values.memory_used_bytes), total: bytes(values.memory_total_bytes) }) : missing()),
         fact("capacity.rx_now", rate(values.rx_bytes_per_second)),
         fact("capacity.tx_now", rate(values.tx_bytes_per_second)),
-        fact("capacity.xray_memory", bytes(values.xray_memory_resident_bytes)),
-        fact("capacity.xray_uptime", values.xray_uptime_seconds == null ? missing() : M.uptime(values.xray_uptime_seconds))) : null,
+        hostOnly ? null : [fact("capacity.xray_memory", bytes(values.xray_memory_resident_bytes)),
+          fact("capacity.xray_uptime", values.xray_uptime_seconds == null ? missing() : M.uptime(values.xray_uptime_seconds))]) : null,
       hasReadings ? h("p", { class: "muted small", text: M.t("capacity.cpu_load_hint") }) : null,
       hasReadings ? h("p", { class: "muted small", text: M.t("capacity.host_traffic") }) : null,
       history(data));

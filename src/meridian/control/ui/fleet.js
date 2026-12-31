@@ -45,7 +45,11 @@
         }) ? "degraded" : health.status;
         return M.t("servers.health_" + state) + " · " + M.t(node.in_sync ? "servers.in_sync" : "servers.applying");
       });
-      if (server.roles.indexOf("relay") >= 0) states.push(M.t("servers.unmonitored"));
+      if (server.monitor) {
+        states.push(M.t(!server.monitor.live ? "servers.offline" :
+          server.monitor.runtime_available ? "servers.host_report" : "servers.health_unavailable"));
+        states.push(M.t("servers.realm_unverified"));
+      } else if (server.roles.indexOf("relay") >= 0) states.push(M.t("servers.unmonitored"));
       if (!states.length) states.push(M.t("servers.unmonitored"));
       function values(read) {
         return members.length ? members.map(function (node) { return node ? read(node) : "—"; }).join(" / ") : "—";
@@ -278,7 +282,25 @@
     return h("section", { class: "card server", "data-server": usage.server_ref },
       h("div", { class: "card-head" }, h("h2", { class: "mono", text: physical ? physical.name : usage.server_ref }),
         physical ? M.pill("muted", physical.roles.map(function (role) { return M.t("role." + role); }).join(" / ")) : null),
+      physical && physical.monitor ? monitorDetails(physical.monitor) : null,
       M.detailedSection(M.t("server_allowance.title"), allowanceDetails(usage, attention, billingChanged), "allowance"));
+  }
+
+  function monitorDetails(monitor) {
+    var health = monitor.runtime_available && monitor.runtime && monitor.runtime.health;
+    return [
+      h("div", { class: "server-badges" },
+        M.pill(monitor.live ? "ok" : "muted", M.t(monitor.live ? "servers.online" : "servers.offline")),
+        M.pill("muted", M.t(health ? "servers.host_report" : "servers.health_unavailable"))),
+      h("p", { class: "muted small", text: M.t("servers.realm_unverified") }),
+      h("dl", { class: "facts" },
+        h("dt", { text: M.t("servers.agent") }),
+        h("dd", { text: monitor.last_seen_at ? M.t("servers.seen", { when: M.ago(monitor.last_seen_at) }) : "—" }),
+        h("dt", { text: M.t("servers.version") }), h("dd", { text: monitor.agent_version || "—" }),
+        h("dt", { text: M.t("servers.uptime") }), h("dd", { text: health ? M.uptime(health.uptime_seconds) : "—" }),
+        h("dt", { text: M.t("servers.disk") }), h("dd", { text: health ? M.bytes(health.disk_free_bytes) : "—" })),
+      M.detailedSection(M.t("capacity.title"), M.serverCapacity(monitor.capacity, true), "capacity"),
+    ];
   }
 
   function allowanceDetails(usage, attention, billingChanged) {

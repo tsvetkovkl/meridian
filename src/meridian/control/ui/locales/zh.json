@@ -353,6 +353,8 @@
   "role.control": "控制",
   "servers.role": "角色",
   "servers.active_users": "活跃用户",
+  "servers.host_report": "主机报告可用",
+  "servers.realm_unverified": "Realm 和上游路由尚未验证",
   "servers.unmonitored": "未监测",
   "overview.health_partial": "服务器健康状态仅部分得到验证",
   "role.exit": "出口",

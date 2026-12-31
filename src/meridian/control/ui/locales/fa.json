@@ -353,6 +353,8 @@
   "role.control": "کنترل",
   "servers.role": "نقش",
   "servers.active_users": "کاربران فعال",
+  "servers.host_report": "گزارش میزبان موجود است",
+  "servers.realm_unverified": "Realm و مسیر بالادستی تأیید نشده‌اند",
   "servers.unmonitored": "پایش نمی‌شود",
   "overview.health_partial": "سلامت سرورها تا حدی بررسی شده است",
   "role.exit": "خروجی",

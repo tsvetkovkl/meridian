@@ -353,6 +353,8 @@
   "role.control": "Control",
   "servers.role": "Role",
   "servers.active_users": "Active users",
+  "servers.host_report": "Host report available",
+  "servers.realm_unverified": "Realm and upstream route not verified",
   "servers.unmonitored": "Not monitored",
   "overview.health_partial": "Server health partially verified",
   "role.exit": "Exit",

@@ -353,6 +353,8 @@
   "role.control": "Управление",
   "servers.role": "Роль",
   "servers.active_users": "Активны",
+  "servers.host_report": "Есть отчёт сервера",
+  "servers.realm_unverified": "Realm и маршрут не проверены",
   "servers.unmonitored": "Нет мониторинга",
   "overview.health_partial": "Состояние серверов проверено частично",
   "role.exit": "Выходной сервер",

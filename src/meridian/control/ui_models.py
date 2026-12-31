@@ -111,6 +111,17 @@ class ServerView(NodeTrafficEvidence):
     )
 
 
+class HostMonitorView(CoreModel):
+    """Host readings only; these say nothing about Realm or the upstream route."""
+
+    live: bool
+    last_seen_at: str | None
+    agent_version: str | None
+    runtime: NodeRuntime | None
+    runtime_available: bool
+    capacity: NodeCapacityView
+
+
 class PhysicalServerView(CoreModel):
     """Reviewed physical server membership, separate from runtime agent evidence."""
 
@@ -118,6 +129,7 @@ class PhysicalServerView(CoreModel):
     name: str
     roles: list[Literal["relay", "gateway", "exit", "control"]]
     node_ids: list[str] = Field(default_factory=list)
+    monitor: HostMonitorView | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class FleetView(CoreModel):
