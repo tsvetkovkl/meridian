@@ -1,7 +1,7 @@
 # control — Meridian's control service (`ctld`)
 Owner console assets: `ui/CLAUDE.md`. Formats: `formats/CLAUDE.md`.
 ## Design decisions
-- **Relay host-monitor admission** — a stable per-server monitor identity is admitted only from applied standalone-relay membership and persisted separately from workload specs. It may report host capacity, not accept node specs, commands, or user stats. Existing nodes cannot be silently converted. Deployment and Realm checks are separate follow-up work.
+- **Relay host-monitor admission** — a stable per-server monitor identity is admitted only from applied standalone-relay membership and persisted separately from workload specs. It may report host capacity, not accept node specs, commands, or user stats. Existing nodes cannot be silently converted. The internal first-enrollment route requires the exact idle applied revision and forbids reissue, so an older service cannot accidentally mint a workload token for the installer. Realm checks remain separate.
 - The service owns every person. Account creation, names, credentials, deletion, limits, expiry, metadata and memberships live in SQLite; topology only owns node specs, endpoints and reviewed settings.
 - Schema 26 seeds display names once from the latest applied revision. Empty names show usernames; creation can assign Latin usernames, and writes refuse folded name/username clashes atomically.
 - Every person can be removed, reissued and rotated through the same API. Bulk deletion freezes all selected people and deletes them in one transaction, without local topology proposals.

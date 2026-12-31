@@ -401,6 +401,12 @@ class ControlClient:
         """Mint the node's single-use enrollment token; an earlier unspent one stops working."""
         return EnrollmentGrant.model_validate(self._call("POST", f"api/nodes/{_segment(node_id)}/enrollment", {}))
 
+    def grant_host_monitor_enrollment(self, node_id: str, revision: int) -> EnrollmentGrant:
+        """Require a monitor-aware service; never fall back to ordinary enrollment."""
+        return EnrollmentGrant.model_validate(
+            self._call("POST", f"api/nodes/{_segment(node_id)}/monitor-enrollment", {"revision": revision})
+        )
+
     def fleet_authority(self) -> FleetAuthority:
         return FleetAuthority.model_validate(self._call("GET", "api/ca"))
 

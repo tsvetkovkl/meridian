@@ -93,3 +93,29 @@ def test_existing_workload_identity_is_not_taken_over(tmp_path: Path) -> None:
         assert service.host_monitors.server_ref(MONITOR) is None
     finally:
         service.close()
+
+
+def test_first_monitor_grant_requires_exact_idle_revision_and_cannot_reissue(tmp_path: Path) -> None:
+    service = ControlService(tmp_path / "control.db", fleet_id=FLEET_ID, version="4.0.0")
+    try:
+        applied = SimpleNamespace(intent=INTENT, revision=3)
+        fence = SimpleNamespace(record=SimpleNamespace(revision=3, lease_holder=""))
+        with (
+            patch.object(service.people, "intent", return_value=applied),
+            patch.object(service.revisions, "fence", return_value=fence),
+        ):
+            with pytest.raises(ServiceError, match="generation changed"):
+                service.grant_host_monitor_enrollment(MONITOR, 2)
+            fence.record.lease_holder = "apply"
+            with pytest.raises(ServiceError, match="generation changed"):
+                service.grant_host_monitor_enrollment(MONITOR, 3)
+            fence.record.lease_holder = ""
+            with pytest.raises(ServiceError, match="standalone relay"):
+                service.grant_host_monitor_enrollment("main", 3)
+            grant = service.grant_host_monitor_enrollment(MONITOR, 3)
+            assert grant.node_id == MONITOR
+            assert service.host_monitors.server_ref(MONITOR) == "srv-relay"
+            with pytest.raises(ServiceError, match="already exists"):
+                service.grant_host_monitor_enrollment(MONITOR, 3)
+    finally:
+        service.close()

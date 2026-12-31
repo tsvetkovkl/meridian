@@ -22,9 +22,12 @@ from meridian.ssh import ServerConnection
 MONITOR_UNIT = "netmon.service"
 MONITOR_BINARY = "/usr/local/bin/netmon"
 MONITOR_STATE = "/var/lib/netmon"
+MONITOR_UNIT_PATH = "/etc/systemd/system/netmon.service"
 _MONITOR_PRIVATE_STATE = "/var/lib/private/netmon"
 _PATHS = (AGENT_BINARY, AGENT_CONFIG_DIR, AGENT_LIB_DIR, AGENT_STATE_DIR,
-          MONITOR_BINARY, MONITOR_STATE, _MONITOR_PRIVATE_STATE)
+          MONITOR_BINARY, MONITOR_STATE, _MONITOR_PRIVATE_STATE, MONITOR_UNIT_PATH,
+          MONITOR_UNIT_PATH + ".d", "/run/systemd/system/netmon.service", "/run/systemd/system/netmon.service.d",
+          "/etc/systemd/system/multi-user.target.wants/netmon.service")
 _UNITS = (AGENT_UNIT, "netcore.service", "netweb.service", MONITOR_UNIT)
 
 

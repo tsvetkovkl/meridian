@@ -37,7 +37,7 @@ from meridian.control.devices import DeviceLedger, HeaderReader
 from meridian.control.enrollment import NodeAuthority
 from meridian.control.errors import ServiceError
 from meridian.control.events import EventLedger
-from meridian.control.host_monitors import HostMonitors
+from meridian.control.host_monitors import HostMonitors, relay_monitor_candidates
 from meridian.control.languages import LanguageLedger
 from meridian.control.models import (
     ClientEndpoint,
@@ -331,6 +331,25 @@ class ControlService:
     def grant_enrollment(self, node_id: str) -> EnrollmentGrant:
         with self._transaction():
             self.host_monitors.prepare_enrollment(node_id, self.people.intent().intent)
+            self._ensure_node(node_id)
+        return self.authority.grant_enrollment(node_id)
+
+    def grant_host_monitor_enrollment(self, node_id: str, expected_revision: int) -> EnrollmentGrant:
+        """First admission only, with no fallback to a workload enrollment."""
+        with self._transaction():
+            applied = self.people.intent()
+            fence = self.revisions.fence().record
+            if (
+                fence is None or fence.lease_holder or fence.revision != expected_revision
+                or applied.revision != expected_revision
+            ):
+                raise ServiceError("conflict", "The reviewed idle generation changed; review again.", 409)
+            intent = applied.intent
+            if node_id not in relay_monitor_candidates(intent):
+                raise ServiceError("invalid_request", "Monitor requires an applied standalone relay.", 400)
+            if self._node(node_id) is not None or self.host_monitors.server_ref(node_id) is not None:
+                raise ServiceError("conflict", "Monitor identity already exists; inspect it first.", 409)
+            self.host_monitors.prepare_enrollment(node_id, intent)
             self._ensure_node(node_id)
         return self.authority.grant_enrollment(node_id)
 

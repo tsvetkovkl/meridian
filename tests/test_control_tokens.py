@@ -94,6 +94,7 @@ ROUTE_SAMPLES = {
     "put_node": ("/api/nodes/edge", {"resources": []}),
     "delete_node": ("/api/nodes/main", None),
     "grant_enrollment": ("/api/nodes/main/enrollment", {}),
+    "grant_host_monitor_enrollment": ("/api/nodes/main/monitor-enrollment", {"revision": 1}),
     "issue_command": ("/api/nodes/main/commands", {"kind": "reconcile"}),
     "get_command": ("/api/nodes/main/commands/00000000-0000-4000-8000-000000000000", None),
     "command_targets": ("/api/nodes/main/command-targets", None),

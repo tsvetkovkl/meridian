@@ -8,7 +8,7 @@ are omitted from the published OpenAPI document.
 
 from __future__ import annotations
 
-from meridian.control import capacity_routes, delivery_routes, metrics_routes, ui_routes
+from meridian.control import capacity_routes, delivery_routes, host_monitor_routes, metrics_routes, ui_routes
 from meridian.control.access_profile_models import ServiceSettingsWrite
 from meridian.control.access_profile_routes import ACCESS_PROFILE_ROUTES
 from meridian.control.api_models import (
@@ -277,6 +277,18 @@ API_ROUTES: tuple[ApiRoute, ...] = (
         credentials=True,
         capability="nodes.enroll",
         internal_reason="Single-use bootstrap credentials for the internal node enrollment protocol.",
+    ),
+    route(
+        "POST",
+        "/api/nodes/{node_id}/monitor-enrollment",
+        "admin",
+        host_monitor_routes.grant_host_monitor_enrollment,
+        host_monitor_routes.HostMonitorEnrollmentRequest,
+        EnrollmentGrant,
+        "Issue the first enrollment token for a reviewed relay host monitor.",
+        credentials=True,
+        capability="nodes.enroll",
+        internal_reason="Single-use bootstrap credentials for a host-only relay monitor.",
     ),
     *node_command_routes(NOT_FOUND),
     route(
