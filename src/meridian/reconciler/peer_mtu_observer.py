@@ -16,7 +16,13 @@ from meridian.reconciler.peer_mtu_identity import peer_mtu_binding_payload, peer
 from meridian.reconciler.peer_route_journal import PeerRouteJournal
 from meridian.reconciler.peer_route_worker_bundle import worker_bundle
 from meridian.reconciler.peer_route_worker_contract import RESTORE_UNIT
-from meridian.reconciler.resources import ResourceAction, ResourceObservation, ResourceReconcileError, payload_of
+from meridian.reconciler.resources import (
+    ResourceAction,
+    ResourceObservation,
+    ResourceReconcileError,
+    payload_of,
+    postcondition_key,
+)
 
 if TYPE_CHECKING:
     from meridian.cluster import ManagedResourceBinding
@@ -136,6 +142,12 @@ class PeerMtuObserver:
                 exists=status.state != "unmanaged",
                 observed_hash=action.expected_hash if matches else canonical_hash(projection),
                 remote_id=remote_id if matches else "",
+                # PlanBuilder adds an explicit exists postcondition to the
+                # compiled resource. Only attest it after full ownership,
+                # route, fingerprint, artifact and restore verification.
+                satisfied_postconditions=(
+                    [postcondition_key("exists", action.resource.logical_id)] if matches else []
+                ),
                 mismatches=mismatches,
             ),
             next_step=next_step,
