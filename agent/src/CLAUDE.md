@@ -10,6 +10,8 @@
 **Users without restarts** — `xray.rs` composes users into the config and checks it with `run -test`; when only users changed and the unit is active, VLESS users apply live through `xray api`, and generation-mode Hysteria2 additions use its typed account API; legacy configurations rebuild that inbound. `web_proxy.rs` mirrors this for `netweb.service`: user-only changes and offline expiry commit `netweb.toml`, send `systemctl reload` (SIGHUP), and confirm convergence via the authenticated loopback `[server.api]` (`GET /v1/config/state?sections=access,web`) without restarting. Anything else restarts.
 **Traffic counted once** — `stats.rs` folds `statsquery -reset` into `traffic.json` (0600) and saves each new sequence number before sending; users who left keep their totals in `retired`.
 **Host behind traits** — `Exec`/`Fetch` fake host I/O and `--root` redirects paths for tests; writes stay under `/etc/netagent/` and `/usr/local/lib/netagent/`, and units match `net[a-z0-9-]*.service`, never `netagent.service`.
+**Relay process evidence is opt-in** — only host-monitor identities with a local reviewed `/etc/netmon/realm-units` list read the exact standard Realm cgroup events. Missing or malformed evidence warns; no root, D-Bus, shell, or route implication. No configuration is shipped automatically.
+
 **Reports stay apart** — `agent/reporting.rs` builds and sends observations; the polling loop owns their cadence.
 **Revoked identities gate new streams** — block only old credential-derived emails before reviewed routing; core.json contains no revocations, while bounded retry intent follows one systemd InvocationID and clears on restart.
 ## What's done well

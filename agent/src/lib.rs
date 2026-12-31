@@ -25,6 +25,7 @@ pub mod jcs;
 pub mod log;
 pub mod model;
 mod network_capacity;
+mod relay_processes;
 pub mod report;
 pub mod selfcheck;
 pub mod session;

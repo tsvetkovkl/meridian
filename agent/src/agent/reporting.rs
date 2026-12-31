@@ -14,6 +14,10 @@ impl Agent<'_> {
         let collection: Vec<_> = crate::xray_health::wanted(&self.resources)
             .then(|| self.collection_health.check(self.exec.now()))
             .into_iter()
+            .chain(crate::relay_processes::check(
+                &self.opts.root,
+                &self.bootstrap.node_id,
+            ))
             .collect();
         let user_flow_blocking = self
             .session
