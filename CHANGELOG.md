@@ -69,6 +69,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+- Server cards consistently place the role badge below the server name, including relays without an agent.
+
 - Updated pinned `acme.sh` release from `3.1.7` to `3.1.8` with refreshed SHA-256 checksum ([#177](https://github.com/getmeridian/meridian/pull/177)).
 
 ## [4.0.2] - 2026-12-14

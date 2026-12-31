@@ -14,7 +14,7 @@ _RENDERER_MANIFEST = {
     "pwa": "telegram-web-proxy-v9",
     "control-service": "physical-server-view-v81",
     "control-api": "reality-xhttp-v56",
-    "control-ui": "physical-server-view-v81",
+    "control-ui": "server-card-role-layout-v82",
     "firewall": "ufw-comment-v2",
     "nginx": "web-proxy-decoy-v17",
     "realm": "neutral-systemd-musl-v3",

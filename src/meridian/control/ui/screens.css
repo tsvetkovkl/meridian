@@ -117,6 +117,10 @@
 .expiry-never { display: flex; align-items: center; gap: 8px; font-size: .875rem; }
 .expiry-never input { width: 18px; height: 18px; padding: 0; }
 .expiry-utc { overflow-wrap: anywhere; }
+/* Keep role badges on their own line for every server, including billing-only relays. */
+.server > .card-head { flex-flow: column nowrap; align-items: flex-start; gap: .5rem; }
+.server > .card-head > * { max-inline-size: 100%; }
+.server > .card-head > h2 { overflow-wrap: anywhere; }
 .server-name { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .server-name h2 { font-size: 1rem; overflow-wrap: anywhere; }
 .cli-hint { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; padding: var(--space-2) var(--space-3); border-radius: var(--r2);
