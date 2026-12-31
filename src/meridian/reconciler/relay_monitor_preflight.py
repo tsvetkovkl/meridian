@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import shlex
 from dataclasses import dataclass
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 from meridian.cluster import ClusterConfig
 from meridian.control.client import ControlClient
@@ -82,17 +82,31 @@ def reviewed_relay(cluster: ClusterConfig, client: ControlClient, server_ref: st
     return node_id, record.revision, units
 
 
+def relay_https_origin(service_url: str) -> str:
+    """Extract the TLS origin without disclosing the service's private path."""
+    try:
+        url = urlsplit(service_url)
+        # Accessing port also rejects malformed or out-of-range explicit ports.
+        port = url.port
+        if (
+            url.scheme != "https" or not url.hostname or url.username is not None
+            or url.password is not None or url.query or url.fragment or port == 0
+            or any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in service_url)
+        ):
+            raise ValueError
+    except ValueError:
+        raise _refuse("The saved control service does not have a valid HTTPS origin.") from None
+    return urlunsplit((url.scheme, url.netloc, "/", "", ""))
+
+
 def preview_relay_monitor(
     cluster: ClusterConfig, client: ControlClient, conn: ServerConnection, server_ref: str,
 ) -> RelayMonitorPreview:
     node_id, revision, units = reviewed_relay(cluster, client, server_ref)
-    # The agent uses a public HTTPS origin, not the administrator's local CONNECT proxy.
-    url = urlsplit(cluster.panel.url)
-    if (
-        url.scheme != "https" or not url.hostname or url.username or url.password
-        or url.path not in ("", "/") or url.query or url.fragment
-    ):
-        raise _refuse("The saved control service is not a plain HTTPS origin.")
+    # The saved agent service URL may include Meridian's private routing prefix.
+    # This check proves TLS to the origin only: never put that prefix in a remote
+    # shell command, diagnostics, or the preflight output.
+    origin = relay_https_origin(cluster.panel.url)
     # Test for links as well as existing files; dangling symlinks are conflicting evidence.
     paths = " ".join(shlex.quote(path) for path in _PATHS)
     result = conn.run(
@@ -120,7 +134,7 @@ def preview_relay_monitor(
     status = conn.run(
         "curl --silent --show-error --noproxy '*' --proto '=https' --connect-timeout 10 "
         "--max-time 20 --output /dev/null --write-out '%{http_code}' -- "
-        + shlex.quote(cluster.panel.url.rstrip("/") + "/"),
+        + shlex.quote(origin),
         timeout=25,
     )
     code = status.stdout.strip()

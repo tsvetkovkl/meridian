@@ -110,3 +110,35 @@ def test_preview_refuses_remote_conflict_or_untrusted_https(
     with pytest.raises(ResourceReconcileError):
         preflight.preview_relay_monitor(cluster, client, conn, "relay")
     assert {call[0] for call in conn.method_calls} == {"run"}
+
+
+@pytest.mark.parametrize("service_url, origin", [
+    ("https://192.0.2.1", "https://192.0.2.1/"),
+    ("https://192.0.2.1/private-prefix", "https://192.0.2.1/"),
+    ("https://example.test:8443/private-prefix/", "https://example.test:8443/"),
+    ("https://[2001:db8::1]/private-prefix", "https://[2001:db8::1]/"),
+])
+def test_probe_origin_omits_private_path(service_url: str, origin: str) -> None:
+    assert preflight.relay_https_origin(service_url) == origin
+
+
+@pytest.mark.parametrize("service_url", [
+    "http://192.0.2.1/private-prefix", "https://user@192.0.2.1/private-prefix",
+    "https://192.0.2.1:bad/private-prefix", "https://192.0.2.1/private-prefix?token=x",
+    "https://192.0.2.1/private-prefix#secret", "https://[broken/private-prefix",
+])
+def test_probe_refuses_invalid_origin_without_disclosing_path(service_url: str) -> None:
+    with pytest.raises(ResourceReconcileError) as error:
+        preflight.relay_https_origin(service_url)
+    assert "private-prefix" not in str(error.value)
+
+
+def test_preview_never_passes_private_path_to_ssh(monkeypatch: pytest.MonkeyPatch) -> None:
+    cluster, client, conn = _fixture()
+    cluster.panel.url = "https://192.0.2.1/private-prefix"
+    monkeypatch.setattr(preflight, "agent_binary", lambda arch: AgentBinary(b"binary", "a" * 64, "test"))
+    result = preflight.preview_relay_monitor(cluster, client, conn, "relay")
+    assert result.https_status == "404"
+    commands = [call.args[0] for call in conn.run.call_args_list]
+    assert all("private-prefix" not in command for command in commands)
+    assert any(command.endswith("https://192.0.2.1/") for command in commands if command.startswith("curl "))
