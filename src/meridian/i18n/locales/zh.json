@@ -208,6 +208,7 @@
   "progress.kind.client_endpoint": "已发布的连接",
   "progress.kind.control_user": "用户",
   "progress.kind.service_settings": "订阅设置",
+  "progress.kind.peer_mtu": "对端 MTU/MSS 路由",
   "step.add_swap_space": "添加交换空间",
   "step.install_control_service": "安装控制服务",
   "step.install_web_proxy_runtime": "安装 WEB 代理服务",

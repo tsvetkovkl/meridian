@@ -208,6 +208,7 @@
   "progress.kind.client_endpoint": "Published connection",
   "progress.kind.control_user": "User",
   "progress.kind.service_settings": "Subscription settings",
+  "progress.kind.peer_mtu": "Peer MTU/MSS route",
   "step.add_swap_space": "Add swap space",
   "step.install_control_service": "Install control service",
   "step.install_web_proxy_runtime": "Install WEB proxy runtime",

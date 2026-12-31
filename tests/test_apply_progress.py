@@ -91,3 +91,49 @@ def test_stalled_connection_is_a_translated_retry_line_not_a_failure(stderr: io.
     ]
     assert reporter._status is not None  # the action is still running
     reporter.close()
+
+
+@pytest.mark.parametrize(
+    ("locale", "label"),
+    [
+        ("en", "Peer MTU/MSS route"),
+        ("ru", "Маршрут MTU/MSS"),
+        ("zh", "对端 MTU/MSS 路由"),
+        ("fa", "مسیر MTU/MSS"),
+    ],
+)
+def test_peer_mtu_progress_survives_reviewed_apply(
+    stderr: io.StringIO, locale: str, label: str
+) -> None:
+    from typing import cast
+
+    from meridian import i18n
+
+    previous = i18n.current_locale()
+    i18n.set_locale(cast(i18n.Locale, locale))
+    try:
+        with RichApplyReporter() as reporter:
+            reporter.emit(_event("plan.action.started", "peer_mtu", "", index=1, total=1))
+            assert reporter._action == f"[1/1] {label}"
+            reporter.emit(_event("plan.action.completed", "peer_mtu", "", index=1, total=1, status="converged"))
+        assert stderr.getvalue() == ""
+
+        with RichApplyReporter() as reporter:
+            reporter.emit(_event("plan.action.started", "peer_mtu", "", index=1, total=1))
+            reporter.emit(
+                _event("plan.action.completed", "peer_mtu", "", index=1, total=1, status="applied", changed=True)
+            )
+        assert label in stderr.getvalue()
+    finally:
+        i18n.set_locale(previous)
+
+
+def test_missing_resource_label_does_not_abort_apply(stderr: io.StringIO) -> None:
+    with RichApplyReporter() as reporter:
+        reporter.emit(_event("plan.action.started", "future_kind", "", index=1, total=1))
+        assert reporter._action == "[1/1] future_kind"
+        reporter.emit(
+            _event("plan.action.completed", "future_kind", "", index=1, total=1, status="applied", changed=True)
+        )
+
+    assert "future_kind" in stderr.getvalue()

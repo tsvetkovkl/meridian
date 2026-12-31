@@ -79,7 +79,11 @@ class RichApplyReporter:
     def _label(self, event: Event) -> str:
         if event.resource is None:
             return event.message
-        label = t(f"progress.kind.{event.resource.kind}")
+        try:
+            label = t(f"progress.kind.{event.resource.kind}")
+        except KeyError:
+            # A missing display label must not interrupt a reviewed apply.
+            label = event.resource.kind
         if event.resource.name:
             return t("progress.on", label=label, server=self._server_label(event.resource.name))
         return label

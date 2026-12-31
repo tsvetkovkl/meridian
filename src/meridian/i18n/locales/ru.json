@@ -208,6 +208,7 @@
   "progress.kind.client_endpoint": "Публикуемое подключение",
   "progress.kind.control_user": "Пользователь",
   "progress.kind.service_settings": "Настройки подписки",
+  "progress.kind.peer_mtu": "Маршрут MTU/MSS",
   "step.add_swap_space": "Настройка файла подкачки",
   "step.install_control_service": "Установка сервиса управления",
   "step.install_web_proxy_runtime": "Установка службы WEB-прокси",

@@ -208,6 +208,7 @@
   "progress.kind.client_endpoint": "اتصال منتشرشده",
   "progress.kind.control_user": "کاربر",
   "progress.kind.service_settings": "تنظیمات اشتراک",
+  "progress.kind.peer_mtu": "مسیر MTU/MSS",
   "step.add_swap_space": "افزودن فضای swap",
   "step.install_control_service": "نصب سرویس کنترل",
   "step.install_web_proxy_runtime": "نصب سرویس WEB-پروکسی",
