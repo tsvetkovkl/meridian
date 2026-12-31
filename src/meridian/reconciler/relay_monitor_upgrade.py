@@ -10,6 +10,7 @@ import hashlib
 import json
 import re
 import shlex
+import time
 from dataclasses import dataclass
 
 from meridian.cluster import ClusterConfig
@@ -63,22 +64,46 @@ def _read(conn: ServerConnection, command: str, what: str, *, sensitive: bool = 
     return result.stdout.strip()
 
 
+def _report_problem(status: NodeStatus | None, node_id: str) -> tuple[str, bool]:
+    """Return a safe diagnostic and whether another telemetry sample could resolve it."""
+    if status is None:
+        return "monitor not found", False
+    if status.node_id != node_id:
+        return "node_id mismatch", False
+    for field in ("revision", "spec_sha256", "applied", "reported"):
+        if getattr(status, field) is not None:
+            return f"{field} is set", False
+    if status.failed:
+        return "failed resources present", False
+    if status.runtime is not None and status.runtime.versions.xray is not None:
+        return "Xray version present", False
+    if not status.agent_version:
+        return "agent version missing", False
+    if status.runtime is None:
+        return "runtime missing", True
+    if status.runtime.versions.agent != status.agent_version:
+        return "agent and runtime versions differ", False
+    if not status.runtime_available():
+        return "runtime stale or agent offline", True
+    if status.capacity.status != "current":
+        return f"capacity={status.capacity.status}", True
+    return "", False
+
+
 def _status(client: ControlClient, node_id: str) -> NodeStatus:
-    status = client.node(node_id)
-    if not _is_host_report(status, node_id) or status is None:
-        raise _refuse("A fresh enrolled host-only monitor report is required.")
-    return status
+    for attempt in range(19):
+        status = client.node(node_id)
+        problem, transient = _report_problem(status, node_id)
+        if not problem and status is not None:
+            return status
+        if not transient or attempt == 18:
+            raise _refuse(f"Expected a fresh host-only report: {problem} (sample {attempt + 1}).")
+        time.sleep(5)
+    raise AssertionError("unreachable")
 
 
 def _is_host_report(status: NodeStatus | None, node_id: str) -> bool:
-    return not (
-        status is None or status.node_id != node_id or not status.runtime_available()
-        or status.runtime is None or status.runtime.versions.xray is not None
-        or status.revision is not None or status.spec_sha256 is not None
-        or status.applied is not None or status.reported is not None or status.failed
-        or status.capacity.status != "current" or not status.agent_version
-        or status.runtime.versions.agent != status.agent_version
-    )
+    return not _report_problem(status, node_id)[0]
 
 
 def _version(version: str) -> tuple[int, int, int]:
@@ -201,9 +226,10 @@ def preview_relay_monitor_upgrade(
         or target.version == current_version or target.sha256 == digest
     ):
         raise _refuse("Build a distinct, non-downgrade agent with Realm process support first.")
+    final_status = _status(client, node_id)
     if reviewed_relay_topology(cluster, client, server_ref) != review:
         raise _refuse("The reviewed relay changed during preflight.")
-    if _status(client, node_id).agent_version != current_version or _pid(conn) != pid:
+    if final_status.agent_version != current_version or _pid(conn) != pid:
         raise _refuse("The monitor changed during preflight.")
     if _digest(conn, MONITOR_BINARY) != digest or _digest(conn, f"/proc/{pid}/exe") != digest:
         raise _refuse("The monitor binary changed during preflight.")

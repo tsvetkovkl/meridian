@@ -144,3 +144,33 @@ def test_preview_refuses_topology_change(monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setattr(upgrade, "reviewed_relay_topology", review)
     with pytest.raises(ResourceReconcileError, match="changed"):
         upgrade.preview_relay_monitor_upgrade(cluster, client, conn, "relay")
+
+
+@pytest.mark.parametrize("field", ["reported", "applied", "spec_sha256", "revision"])
+def test_workload_fields_block_without_waiting(monkeypatch: pytest.MonkeyPatch, field: str) -> None:
+    _, client, _ = _fixture(monkeypatch)
+    pause = Mock()
+    monkeypatch.setattr(upgrade.time, "sleep", pause)
+    setattr(client.node.return_value, field, "private-value")
+    with pytest.raises(ResourceReconcileError, match=field + " is set"):
+        upgrade._status(client, NODE)
+    pause.assert_not_called()
+
+
+def test_stale_runtime_recovers(monkeypatch: pytest.MonkeyPatch) -> None:
+    _, client, _ = _fixture(monkeypatch)
+    pause = Mock()
+    monkeypatch.setattr(upgrade.time, "sleep", pause)
+    client.node.return_value.runtime_available.side_effect = [False, True]
+    assert upgrade._status(client, NODE) is client.node.return_value
+    pause.assert_called_once_with(5)
+
+
+def test_capacity_wait_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    _, client, _ = _fixture(monkeypatch)
+    pause = Mock()
+    monkeypatch.setattr(upgrade.time, "sleep", pause)
+    client.node.return_value.capacity.status = "unavailable"
+    with pytest.raises(ResourceReconcileError, match="capacity=unavailable"):
+        upgrade._status(client, NODE)
+    assert pause.call_count == 18 and client.node.call_count == 19
