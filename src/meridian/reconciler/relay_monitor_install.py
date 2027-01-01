@@ -85,6 +85,7 @@ def install_relay_monitor(
     conn: ServerConnection,
     reviewed: RelayMonitorPreview,
     *,
+    prepare_checks: Callable[[], None] | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> RelayMonitorInstalled:
     """Recheck a confirmed preview, enroll once, then enable only after telemetry is observed."""
@@ -140,6 +141,8 @@ def install_relay_monitor(
         "write private bootstrap",
     )
     _require(conn.put_text(MONITOR_UNIT_PATH, render_monitor_unit(), mode="644", timeout=15), "install monitor unit")
+    if prepare_checks is not None:
+        prepare_checks()
     _realm_active(conn, fresh)
     _require(conn.run(f"systemctl daemon-reload && systemctl start {MONITOR_UNIT}", timeout=45), "start monitor only")
     for _ in range(40):

@@ -224,6 +224,7 @@ class SetupRuntime:
         intent: SetupIntent,
         *,
         expected_plan_hash: str | None = None,
+        monitor_relays: bool = False,
         before_retirement: Callable[[], None] | None = None,
     ) -> ResourceExecutionResult:
         draft = SetupDraft.from_intent(intent)
@@ -233,7 +234,10 @@ class SetupRuntime:
                 "The compiled topology changed after it was reviewed.",
                 hint="Review the current plan before applying it.",
             )
-        return self.apply(draft.model_copy(update={"review_hash": review_hash}), before_retirement=before_retirement)
+        return self.apply(
+            draft.model_copy(update={"review_hash": review_hash}),
+            before_retirement=before_retirement, monitor_relays=monitor_relays,
+        )
 
     def inspect_intent(
         self,
@@ -281,7 +285,8 @@ class SetupRuntime:
         return inspection.model_copy(update={"review_hash": review.review_hash, "fence_warning": fence_warning})
 
     def apply(
-        self, draft: SetupDraft, *, before_retirement: Callable[[], None] | None = None
+        self, draft: SetupDraft, *, before_retirement: Callable[[], None] | None = None,
+        monitor_relays: bool = True,
     ) -> ResourceExecutionResult:
         cluster = self._cluster_loader()
         review = self.review(draft, cluster=cluster)
@@ -376,6 +381,11 @@ class SetupRuntime:
 
                 with ControlClient(cluster.panel.url, cluster.panel.api_token) as client:
                     ensure_creation_requests(client, draft.access.people)
+            if monitor_relays and fence is not None and not self._peer_mtu_only and not self._fence_holder:
+                from meridian.reconciler.relay_monitor_auto import finish_monitors
+
+                installed = finish_monitors(cluster, self._registry, connections)
+                result = result.model_copy(update={"installed_monitors": installed})
         return result.model_copy(update={"review_hash": review.review_hash})
 
     def _default_fence(self, connection: ServerConnection, cluster: ClusterConfig, review: SetupReview) -> ApplyFence:
@@ -520,4 +530,3 @@ def _inspection_bootstrap_error() -> None:
 
 def _deployment_target(entry: ServerEntry) -> DeploymentTarget:
     return DeploymentTarget(host=entry.host, user=entry.user, port=entry.port)
-

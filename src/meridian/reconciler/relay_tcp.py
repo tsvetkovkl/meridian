@@ -1,4 +1,4 @@
-"""Explicit DEV opt-in for one reviewed Realm to gateway hop. No Realm mutations."""
+"""Monitoring for one reviewed Realm to gateway hop. No Realm mutations."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import hashlib
 import ipaddress
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from meridian.cluster import ClusterConfig
 from meridian.control.client import ControlClient
@@ -61,6 +61,25 @@ def parse_hop(config: str, host: str, listen: int) -> tuple[str, str, int]:
 def preview(cluster: ClusterConfig, client: ControlClient, conn: ServerConnection,
             registry: ServerRegistry, ref: str) -> Review:
     node, revision, units = admission.reviewed_relay_topology(cluster, client, ref)
+    review = endpoints(cluster, conn, registry, ref, node, revision, units)
+    status = admission._status(client, node)
+    version = status.agent_version or ""
+    require_build(version)
+    _unit_unchanged(conn)
+    admission.verify_allowlist(conn, units)
+    admission._realm_evidence(conn, units)
+    pid = admission._pid(conn)
+    admission._root_file(conn, admission.MONITOR_BINARY, "755")
+    digest = admission._digest(conn, admission.MONITOR_BINARY)
+    _require_digest(conn, f"/proc/{pid}/exe", digest)
+    admission._self_check(conn, admission.MONITOR_BINARY, node, version)
+    admission._read(conn, f"test ! -e {SECRET} && test ! -L {SECRET} && "
+                    f"test ! -e {DIRECTORY} && test ! -L {DIRECTORY}", "absent TCP probe artifacts")
+    return replace(review, version=version, digest=digest)
+
+
+def endpoints(cluster: ClusterConfig, conn: ServerConnection, registry: ServerRegistry,
+              ref: str, node: str, revision: int, units: tuple[str, ...]) -> Review:
     intent = cluster.topology_intent
     if intent is None or len(units) != 1:
         raise ResourceReconcileError("Expected one reviewed Realm binding.")
@@ -75,32 +94,15 @@ def preview(cluster: ClusterConfig, client: ControlClient, conn: ServerConnectio
     gateway = registry.find(target.server_ref)
     if gateway is None or gateway.id != target.server_ref:
         raise ResourceReconcileError("Gateway profile unavailable.")
-    status = admission._status(client, node)
-    version = status.agent_version or ""
-    if admission._version(version) < (0, 2, 22):
-        raise ResourceReconcileError("Upgrade Netmon to 0.2.22 first.")
-    _unit_unchanged(conn)
-    admission.verify_allowlist(conn, units)
-    admission._realm_evidence(conn, units)
-    pid = admission._pid(conn)
-    admission._root_file(conn, admission.MONITOR_BINARY, "755")
-    digest = admission._digest(conn, admission.MONITOR_BINARY)
-    _require_digest(conn, f"/proc/{pid}/exe", digest)
-    admission._self_check(conn, admission.MONITOR_BINARY, node, version)
     path = realm_config_path(logical)
     admission._root_file(conn, path, "600")
     config = admission._read(conn, f"cat {path}", "Realm endpoints", sensitive=True)
     local, remote, port = parse_hop(config, gateway.host, chain.listen_port)
-    admission._read(conn, f"test ! -e {SECRET} && test ! -L {SECRET} && "
-                    f"test ! -e {DIRECTORY} && test ! -L {DIRECTORY}", "absent TCP probe artifacts")
     return Review(ref, node, revision, units[0], target.server_ref, chain.listen_port,
-                  port, version, digest, f"{units[0]} {local} {remote}\n")
+                  port, "", "", f"{units[0]} {local} {remote}\n")
 
 
-def enable(cluster: ClusterConfig, client: ControlClient, conn: ServerConnection,
-           registry: ServerRegistry, review: Review) -> dict[str, str]:
-    if preview(cluster, client, conn, registry, review.server_ref) != review:
-        raise ResourceReconcileError("Review changed. No files written.")
+def stage_checks(conn: ServerConnection, review: Review) -> None:
     _done(conn.run(f"mkdir -m 755 {DIRECTORY}"), "reserve monitor drop-in")
     _done(conn.put_text(SECRET, review.credential, mode="600", sensitive=True), "write TCP credential")
     admission._root_file(conn, SECRET, "600")
@@ -108,6 +110,13 @@ def enable(cluster: ClusterConfig, client: ControlClient, conn: ServerConnection
     _done(conn.put_text(DROP, BODY, mode="644"), "write monitor drop-in")
     admission._root_file(conn, DROP, "644")
     _require_digest(conn, DROP, hashlib.sha256(BODY.encode()).hexdigest())
+
+
+def enable(cluster: ClusterConfig, client: ControlClient, conn: ServerConnection,
+           registry: ServerRegistry, review: Review) -> dict[str, str]:
+    if preview(cluster, client, conn, registry, review.server_ref) != review:
+        raise ResourceReconcileError("Review changed. No files written.")
+    stage_checks(conn, review)
     if admission.reviewed_relay_topology(cluster, client, review.server_ref) != (
         review.node_id, review.revision, (review.unit,),
     ):
@@ -148,3 +157,35 @@ def enable(cluster: ClusterConfig, client: ControlClient, conn: ServerConnection
                 return result
         time.sleep(2)
     raise UnknownResourceOutcome("TCP checks not confirmed. Inspect netmon.service before retrying.")
+
+
+def verify_checks(conn: ServerConnection, client: ControlClient, review: Review) -> None:
+    """Read-only verification, including the loaded drop-in and the running executable."""
+    units = (review.unit,)
+    admission.verify_allowlist(conn, units)
+    for path, mode, body in (
+        (admission.MONITOR_UNIT_PATH, "644", admission.render_monitor_unit()),
+        (DROP, "644", BODY),
+        (SECRET, "600", review.credential),
+    ):
+        admission._root_file(conn, path, mode)
+        _require_digest(conn, path, hashlib.sha256(body.encode()).hexdigest())
+    pid = admission._pid(conn, drop_in=DROP)
+    admission._root_file(conn, admission.MONITOR_BINARY, "755")
+    _require_digest(conn, f"/proc/{pid}/exe", admission._digest(conn, admission.MONITOR_BINARY))
+    admission._realm_evidence(conn, units)
+    status = admission._status(client, review.node_id)
+    version = status.agent_version or ""
+    require_build(version)
+    admission._self_check(conn, admission.MONITOR_BINARY, review.node_id, version)
+    names = {"realm-processes", "relay-listener", "relay-upstream"}
+    if status.runtime is None:
+        raise ResourceReconcileError("Missing monitor runtime.")
+    checks = [item for item in status.runtime.health.checks if item.name in names]
+    if len(checks) != len(names) or {item.name for item in checks if item.status == "pass"} != names:
+        raise ResourceReconcileError("Relay monitoring requires passing Realm, listener and upstream evidence.")
+
+
+def require_build(version: str) -> None:
+    if admission._version(version) < (0, 2, 22):
+        raise ResourceReconcileError("Upgrade Netmon to 0.2.22 first.")

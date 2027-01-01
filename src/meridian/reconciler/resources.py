@@ -139,6 +139,7 @@ class ResourceExecutionResult(CoreModel):
     plan_hash: str
     generation: int
     results: list[ResourceActionResult] = Field(default_factory=list)
+    installed_monitors: int = Field(default=0, exclude=True)
     retired: list[str] = Field(default_factory=list)
     retirement_errors: list[str] = Field(default_factory=list)
     review_hash: str = ""  # plan hash bound to the reviewed retirement set; set by the setup runtime
@@ -149,7 +150,7 @@ class ResourceExecutionResult(CoreModel):
 
     @property
     def changed(self) -> bool:
-        return bool(self.retired) or any(result.changed for result in self.results)
+        return bool(self.installed_monitors or self.retired) or any(result.changed for result in self.results)
 
     @property
     def failed(self) -> list[ResourceActionResult]:

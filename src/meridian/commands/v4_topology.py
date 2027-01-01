@@ -111,7 +111,7 @@ def run_v4_apply(
             reporter,
             access_review_hash=access_review.access_hash if access_review is not None else None,
             **({"peer_mtu_confirm": peer_mtu_confirm} if peer_mtu_confirm is not None else {}),
-        ).apply_intent(intent, expected_plan_hash=review.review_hash)
+        ).apply_intent(intent, expected_plan_hash=review.review_hash, monitor_relays=True)
     status: OutputStatus = "failed" if not result.all_succeeded else "changed" if result.changed else "no_changes"
     exit_code = 0 if result.all_succeeded else 3
     summary_text = "Topology converged." if result.all_succeeded else "Topology apply failed."

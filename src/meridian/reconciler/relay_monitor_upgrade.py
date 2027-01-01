@@ -131,7 +131,7 @@ def _root_file(conn: ServerConnection, path: str, mode: str) -> None:
         raise _refuse("Monitor artifact ownership or mode differs from the original installer.")
 
 
-def _pid(conn: ServerConnection) -> str:
+def _pid(conn: ServerConnection, *, drop_in: str = "") -> str:
     text = _read(
         conn,
         f"systemctl show --all -p MainPID -p LoadState -p ActiveState -p SubState "
@@ -142,7 +142,7 @@ def _pid(conn: ServerConnection) -> str:
     required = {
         "LoadState": "loaded", "ActiveState": "active", "SubState": "running",
         "UnitFileState": "enabled", "FragmentPath": MONITOR_UNIT_PATH,
-        "DropInPaths": "", "NeedDaemonReload": "no",
+        "DropInPaths": drop_in, "NeedDaemonReload": "no",
     }
     pid = properties.get("MainPID", "")
     if any(properties.get(key) != value for key, value in required.items()) or not re.fullmatch(
