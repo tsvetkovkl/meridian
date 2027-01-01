@@ -17,9 +17,10 @@ from pydantic import ValidationError
 from rich.markup import escape
 
 from meridian.commands.telegram_proxy import prompt_telegram_web_proxy
+from meridian.commands.three_hop import chain_roles, pick_chain
 from meridian.config import DEFAULT_SNI
 from meridian.core.defaults import REALITY_SNI_CANDIDATES
-from meridian.core.docs_links import DocsSlug, docs_url
+from meridian.core.docs_links import DocsSlug, docs_url, setup_guide_url
 from meridian.core.errors import LocalStateError
 from meridian.core.inputs import (
     DISPLAY_NAME_MAX_LENGTH,
@@ -65,6 +66,7 @@ from meridian.setup.default_paths import default_exit_paths
 from meridian.setup.runtime import SetupReview, SetupRuntime, SetupVerification
 from meridian.setup.service import SetupDraftService
 from meridian.setup.shelf import ServerShelf
+from meridian.setup.three_hop import selected_chain
 
 from .wizard_prompts import Choice, Navigation, Prompter, WizardIO, parse_numbers, primary_word
 from .wizard_terminal import wizard_io
@@ -108,6 +110,8 @@ _STAGE_DOCS: dict[SetupStage, DocsSlug] = {
 
 def _stage_details(stage: SetupStage) -> str:
     text = t(f"details.{stage}")
+    if stage == "roles":
+        text += "\n" + t("wizard.guide", url=setup_guide_url(lang=current_locale()))
     slug = _STAGE_DOCS.get(stage)
     if slug is None:
         return text
@@ -173,6 +177,13 @@ class SetupWizard:
                 if navigation.command in {"save", "quit"}:
                     self.prompt.say(t("wizard.saved"), style="ok")
                     return "saved"
+                if (
+                    stage in {"paths", "apply", "verify"}
+                    and draft.roles
+                    and any(g.relay_only for g in draft.roles.routing_gateways)
+                ):
+                    self.prompt.say(t("chain.locked"), style="warn")
+                    continue
                 self.service.back_to(_previous_stage(stage))
                 continue
             if outcome == "completed":
@@ -277,7 +288,11 @@ class SetupWizard:
         items = [item for item in self.shelf.items(draft.roles) if item.server_ref in draft.server_refs]
         titles = {item.server_ref: item.title for item in items}
         assignments: dict[str, Role] = {}
-        if len(items) == 1:
+        chain = pick_chain(self.prompt, items)
+        if chain:
+            control_ref = chain.gateway
+            assignments = {chain.relay: "relay", chain.gateway: "gateway", chain.exit: "exit"}
+        elif len(items) == 1:
             self.prompt.explain(t("roles.single", server=items[0].title))
             control_ref = items[0].server_ref
             assignments[control_ref] = "exit"
@@ -333,26 +348,31 @@ class SetupWizard:
 
         relays: list[SetupRelayRole] = []
         gateways: list[SetupGatewayRole] = []
-        for ref, role in assignments.items():
-            if role == "relay":
-                target = self._pick_exit(t("roles.relay_target", server=titles[ref]), exit_choices)
-                relays.append(
-                    SetupRelayRole(
-                        id=_unique_id(f"relay-{_resource_id(titles[ref], 'relay')}", used),
-                        hop_server_refs=[ref],
-                        exit_ref=target,
-                        protocol_path_ref=f"{target}-reality",
+        if chain:
+            chain_relay, chain_gateway = chain_roles(self.prompt, chain, exits[0].id)
+            relays.append(chain_relay)
+            gateways.append(chain_gateway)
+        else:
+            for ref, role in assignments.items():
+                if role == "relay":
+                    target = self._pick_exit(t("roles.relay_target", server=titles[ref]), exit_choices)
+                    relays.append(
+                        SetupRelayRole(
+                            id=_unique_id(f"relay-{_resource_id(titles[ref], 'relay')}", used),
+                            hop_server_refs=[ref],
+                            exit_ref=target,
+                            protocol_path_ref=f"{target}-reality",
+                        )
                     )
-                )
-            elif role == "gateway":
-                bridge = self._pick_exit(t("roles.gateway_bridge", server=titles[ref]), exit_choices)
-                gateways.append(
-                    SetupGatewayRole(
-                        id=_unique_id(f"gateway-{_resource_id(titles[ref], 'gateway')}", used),
-                        server_ref=ref,
-                        bridge_path_ref=f"{bridge}-reality",
+                elif role == "gateway":
+                    bridge = self._pick_exit(t("roles.gateway_bridge", server=titles[ref]), exit_choices)
+                    gateways.append(
+                        SetupGatewayRole(
+                            id=_unique_id(f"gateway-{_resource_id(titles[ref], 'gateway')}", used),
+                            server_ref=ref,
+                            bridge_path_ref=f"{bridge}-reality",
+                        )
                     )
-                )
 
         self.prompt.explain(t("roles.panel_domain_hint", server=titles[control_ref]))
         public_hostname = self.prompt.ask(t("roles.panel_domain"), validate=validate_optional_hostname_value)
@@ -364,7 +384,7 @@ class SetupWizard:
                 transparent_relays=relays,
                 routing_gateways=gateways,
                 # Fleet settings the wizard never asks about survive re-answering the roles.
-                harden=draft.roles.harden if draft.roles else True,
+                harden=True if chain or draft.roles is None else draft.roles.harden,
                 forward_client_ips=draft.roles.forward_client_ips if draft.roles else False,
             )
         )
@@ -539,14 +559,19 @@ class SetupWizard:
     def _review(self, draft: SetupDraft) -> None:
         review = self.runtime.review(draft)
         self._write_summary(draft, review)
-        if not self.auto_approve and not self.prompt.yes_no(t("review.confirm"), default=True):
+        confirm_public = selected_chain(review.intent) and not review.intent.control.private_admin_only
+        if not self.auto_approve and not self.prompt.yes_no(t("review.confirm"), default=not confirm_public):
             raise Navigation("save")
         self.service.mark_reviewed(review.review_hash)
         self._reviewed_now = True
 
     def _apply(self, draft: SetupDraft) -> None:
-        if not (self.auto_approve or self._reviewed_now) and not self.prompt.yes_no(t("apply.confirm"), default=True):
-            raise Navigation("save")
+        if not (self.auto_approve or self._reviewed_now):
+            chain = selected_chain(draft.to_intent())
+            if chain:
+                self._write_summary(draft, self.runtime.review(draft))
+            if not self.prompt.yes_no(t("apply.confirm"), default=not chain):
+                raise Navigation("save")
         self.prompt.explain(t("apply.explain"))
         result = self.runtime.apply(draft)
         if not result.all_succeeded:
@@ -559,6 +584,13 @@ class SetupWizard:
         self.prompt.explain(t("verify.explain"))
         self._verification = self.runtime.verify(draft)
         self.prompt.say(t("verify.done", count=self._verification.node_count), style="ok")
+        if not self.auto_approve and selected_chain(draft.to_intent()) and self.prompt.yes_no(
+            t("chain.mtu"), default=True
+        ):
+            for label, status in self.runtime.chain_mtu(draft):
+                self.prompt.say(
+                    f"{label} · {t(f'chain.{status}')}", style="dim" if status == "passed" else "warn"
+                )
         self.service.mark_verified(datetime.now(UTC).isoformat().replace("+00:00", "Z"))
 
     def _handoff(self, draft: SetupDraft) -> WizardOutcome:
@@ -594,6 +626,16 @@ class SetupWizard:
             t("review.control"),
             f"{control} · {intent.control.public_hostname}" if intent.control.public_hostname else control,
         )
+        chain = selected_chain(intent)
+        if chain:
+            gateway = intent.routing_gateways[0]
+            row(t("chain.layout"), " → ".join(server(ref) for ref in chain))
+            row(t("chain.entry"), "XHTTP + REALITY" if gateway.reality_xhttp else "TCP + REALITY")
+            row(t("chain.bridge"), f"{gateway.bridge_transport.upper()} + REALITY")
+            row(t("chain.routing"), intent.delivery.client_routing)
+            self.prompt.explain(t("chain.hint"))
+            if not intent.control.private_admin_only:
+                self.prompt.say(t("chain.admin"), style="warn")
         for exit_ in intent.exits:
             flags = [exit_.region.upper()] if exit_.region else []
             flags += [t("review.warp")] if exit_.warp else []

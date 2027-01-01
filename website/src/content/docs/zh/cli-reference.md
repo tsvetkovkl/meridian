@@ -45,6 +45,8 @@ meridian deploy [SERVER] [flags]
 
 ### meridian setup
 
+选择三台不同的主机及 **Relay → Gateway + Control → Exit**。默认手动分配角色。先选择远程 Relay，再选择 Gateway，剩余主机作为 Exit。两段均默认使用 TCP + REALITY，可分别试用 XHTTP + REALITY。向导启用加固并在 Relay 上注册 Netmon。`relay_only` 限制 Gateway 的 VPN 入口。Exit 入口和初始管理面板仍公开。请先验证 `meridian panel --tunnel`，再单独启用 `private_admin_only`。使用 `meridian setup` 继续。修改现有角色请先审核再导入。可选的双向 IPv4 MTU 探测不会修改路由设置。
+
 用可恢复的引导向导为一个或多个服务器配置：出口、Realm 中继、带故障转移池的路由网关和用户。它是为从未设置过 VPN 的人编写的：每个问题都使用真实术语（出口、中继、SNI）并用一个简单句子解释它，并附带一个可以通过按 Enter 接受的安全默认值。
 
 ```

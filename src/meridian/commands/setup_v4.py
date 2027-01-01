@@ -14,6 +14,7 @@ from meridian.cluster import ClusterConfig
 from meridian.commands.apply_progress import apply_progress
 from meridian.commands.backup import offer_recovery_key
 from meridian.commands.setup_wizard import CamouflageSites, SetupWizard
+from meridian.commands.three_hop import can_resume_chain
 from meridian.console import error_context, fail, has_tty
 from meridian.core.errors import LocalStateError, MeridianError
 from meridian.core.setup import SetupDraft
@@ -51,11 +52,14 @@ def _run(*, intent_path: str, restart: bool, yes: bool) -> None:
         shelf = ServerShelf(registry)
         service = SetupDraftService(store, shelf)
 
-        # The role wizard cannot recreate relay-to-gateway chains yet. Do not let
-        # a fresh interactive setup silently restore a public VPN ingress.
+        # Allow only the identical saved chain past review. Never rebuild a live gateway from new defaults.
         if config.CLUSTER_CONFIG.exists() and not (intent_path and yes):
             current = ClusterConfig.load().topology_intent
-            if current is not None and any(gateway.relay_only for gateway in current.routing_gateways):
+            if (
+                current is not None
+                and any(gateway.relay_only for gateway in current.routing_gateways)
+                and (restart or intent_path or not can_resume_chain(current, store.load()))
+            ):
                 raise LocalStateError(
                     "Interactive setup cannot edit a relay-only gateway yet.",
                     hint="Use meridian fleet export / fleet import, or apply an explicit setup intent with --yes.",

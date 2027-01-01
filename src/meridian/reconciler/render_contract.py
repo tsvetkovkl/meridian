@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from meridian.compiler.models import COMPILER_VERSION, canonical_hash
 
+# The three-hop wizard selects existing Realm and Xray payloads. Its prompts
+# are local and must not trigger a renderer upgrade on existing fleets.
 _RENDERER_MANIFEST = {
     "schema": "meridian.renderer-contract/v1",
     "compiler": COMPILER_VERSION,

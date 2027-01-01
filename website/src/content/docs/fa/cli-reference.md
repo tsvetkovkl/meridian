@@ -45,6 +45,8 @@ meridian deploy [SERVER] [flags]
 
 ### meridian setup
 
+سه میزبان متفاوت و **Relay → Gateway + Control → Exit** را انتخاب کنید. پیش‌فرض تعیین دستی نقش‌هاست. ابتدا Relay راه دور و سپس Gateway را برگزینید. میزبان باقی‌مانده Exit است. پیش‌فرض هر دو مسیر TCP + REALITY است و XHTTP + REALITY را می‌توانید جداگانه آزمایش کنید. سخت‌سازی فعال و Netmon در Relay ثبت می‌شود. `relay_only` ورودی VPN در Gateway را محدود می‌کند. ورودی‌های Exit و پنل مدیریت اولیه عمومی هستند. پیش از فعال کردن جداگانه `private_admin_only`، عملکرد `meridian panel --tunnel` را بررسی کنید. با `meridian setup` ادامه دهید. برای تغییر نقش‌های فعال از وارد کردن پس از بازبینی استفاده کنید. آزمون اختیاری دوطرفه MTU در IPv4 تنظیمات مسیر را تغییر نمی‌دهد.
+
 یک wizard راهنمایی resumable برای یک یا بسیاری سرور: exits، Realm relays، routing gateways با failover pools و users. این برای افرادی نوشته شده است که هرگز VPN را تنظیم نکرده‌اند: هر سؤال از اصطلاح واقعی (exit، relay، SNI) استفاده می‌کند و آن را در یک جملهٔ ساده با پیش‌فرض ایمن توضیح می‌دهد که می‌توانید با فشار دادن Enter بپذیرید.
 
 ```

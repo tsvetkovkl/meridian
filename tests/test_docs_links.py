@@ -574,3 +574,12 @@ def test_docs_url_normalizes_locale_and_anchor() -> None:
         f"{DOCS_SITE}/ru/telegram-proxy/#choosing-a-hostname"
     )
     assert docs_url("recovery", lang="de") == f"{DOCS_SITE}/en/recovery/"
+
+
+def test_guided_chain_setup_reference() -> None:
+    from meridian.core.docs_links import setup_guide_url
+
+    for lang in DOCS_LOCALES:
+        assert setup_guide_url(lang=lang) == f"{DOCS_SITE}/{lang}/cli-reference/#meridian-setup"
+        section = (DOCS_DIR / lang / "cli-reference.md").read_text(encoding="utf-8").split("### meridian setup")[1]
+        assert all(term in section.split("\n### ")[0] for term in ("relay_only", "private_admin_only", "Netmon"))

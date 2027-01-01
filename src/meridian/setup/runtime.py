@@ -19,11 +19,12 @@ from meridian.compiler.models import ControlServicePayload, ResourcePlan, canoni
 from meridian.config import ACME_SERVER, XRAY_VERSION
 from meridian.control.command_models import NodeCommandRecord
 from meridian.core.cancellation import CancellationToken
-from meridian.core.errors import LocalStateError
+from meridian.core.errors import LocalStateError, MeridianError
 from meridian.core.output import OperationContext
 from meridian.core.reporters import NoopReporter, Reporter
 from meridian.core.setup import SetupDraft
 from meridian.core.topology import SetupIntent
+from meridian.diagnostics.path_mtu import check_path_mtu
 from meridian.fleet_contexts import refuse_if_superseded, refuse_servers_claimed_elsewhere
 from meridian.handoff import HandoffLinks, client_handoffs
 from meridian.people_adoption import (
@@ -70,6 +71,7 @@ from meridian.setup.control_service import (
 )
 from meridian.setup.legacy_guard import refuse_legacy_deployments
 from meridian.setup.profile_review import check_profile_access
+from meridian.setup.three_hop import selected_chain
 from meridian.ssh import ServerConnection
 
 PersistCluster = Callable[[ClusterConfig], None]
@@ -316,6 +318,14 @@ class SetupRuntime:
             **self._retirement_entries(review.retiring, review.plan),
             **self._entries(targets),
         }
+        chain = selected_chain(review.intent)
+        if monitor_relays and chain:
+            members = [entries[ref] for ref in chain]
+            machines = [member.machine_id for member in members if member.machine_id]
+            if len({member.host.casefold() for member in members}) != 3 or len(set(machines)) != len(machines):
+                raise LocalStateError("Three-hop setup requires three distinct machines.")
+            if entries[chain.relay].runs_here():
+                raise LocalStateError("Relay monitoring requires a remote Relay.")
         refuse_servers_claimed_elsewhere(entries[ref].host for ref in targets)
         connections = {server_ref: self._connection_builder(entry) for server_ref, entry in entries.items()}
         addresses = {server_ref: entry.host for server_ref, entry in entries.items()}
@@ -462,6 +472,27 @@ class SetupRuntime:
             subscription_urls=urls,
             panel_version=service_version,
         )
+
+    def chain_mtu(self, draft: SetupDraft) -> list[tuple[str, str]]:
+        """Only probe reviewed adjacent servers. Never install route overrides here."""
+        review = self.review(draft)
+        chain = selected_chain(review.intent)
+        if not chain or not draft.applied_plan_hash or review.plan.plan_hash != draft.applied_plan_hash:
+            raise LocalStateError("The applied chain has changed. Review it before probing.")
+        entries = self._entries(list(chain))
+        targets = review.plan.deployment_contract.server_targets
+        if any(_deployment_target(entries[ref]) != targets[ref] for ref in chain):
+            raise LocalStateError("Server targets changed after verification.")
+        labels = ("Relay", "Gateway", "Exit")
+        results = []
+        for source, target in ((0, 1), (1, 0), (1, 2), (2, 1)):
+            try:
+                connection = self._connection_builder(entries[chain[source]])
+                status = check_path_mtu(connection, entries[chain[target]].host).status
+            except (OSError, ValueError, MeridianError):
+                status = "skipped"
+            results.append((f"{labels[source]} → {labels[target]}", status))
+        return results
 
     def resolve_people(self, draft: SetupDraft) -> list[str]:
         """Read only the draft's seeds and return their current service usernames for handoff."""

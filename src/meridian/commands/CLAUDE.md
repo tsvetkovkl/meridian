@@ -50,6 +50,7 @@
 
 ## Coupled changes
 - **CLI commands or flags** — update `src/meridian/cli*.py`, `src/meridian/core/command_catalog.py`, `scripts/export_contracts.py`, `website/src/content/docs/{en,ru,fa,zh}/cli-reference.md` (and `deploy.md`/feature guide), and `tests/validate_cli_docs.py`.
+- **Three-server setup** — keep manual assignment as the default. The preset uses relay-only ingress, explicit public panel confirmation, and independent entry and bridge transports. Preserve draft identities on resume.
 - **Wizard prompts or docs links** — update all 4 `src/meridian/i18n/locales/` catalogs, `src/meridian/core/docs_links.py` (`DocsSlug`), `src/meridian/reconciler/render_contract.py`, and `tests/test_docs_links.py`.
 
 **Embedded MTU controls** — the normal interactive `panel --tunnel --open` starts the local helper for a hardened saved Meridian fleet, opens the regular panel and automatically pairs its Servers → MTU / MSS frame using the one-use handoff fragment. A secret manual connection code is only fallback. No new flag or remote SSH endpoint; normal panel access works even if the helper cannot start.

@@ -37,6 +37,11 @@ DocsSlug = Literal[
 ]
 
 
+def setup_guide_url(*, lang: str) -> str:
+    """Deep link to the localized guided setup instructions."""
+    return docs_url("cli-reference", lang=lang, anchor="meridian-setup")
+
+
 def docs_url(slug: DocsSlug, *, lang: str = "en", anchor: str = "") -> str:
     """Return a localized ``https://getmeridian.org/<locale>/<slug>/`` documentation URL."""
     code = lang.strip().lower()

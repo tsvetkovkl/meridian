@@ -45,6 +45,8 @@ Without an IP, deploy asks for one. `local` deploys on the machine you are runni
 
 ### meridian setup
 
+Select three distinct hosts and choose **Relay → Gateway + Control → Exit**. Manual assignment remains the default. Choose a remote Relay, then Gateway. The remaining host becomes Exit. Both transports default to TCP + REALITY. XHTTP + REALITY is experimental on each leg. Hardening is enabled and setup enrolls Netmon on Relay. `relay_only` restricts Gateway VPN ingress. Exit endpoints and the initial admin panel remain public. Verify `meridian panel --tunnel` before separately enabling `private_admin_only`. Resume with `meridian setup`. Use reviewed fleet import for live role changes. Optional bidirectional IPv4 MTU probes leave route settings unchanged.
+
 A resumable guided wizard for one server or many: exits, Realm relays, routing gateways with failover pools, and users. It is written for people who have never set up a VPN: every question uses the real term (exit, relay, SNI) and explains it in one plain sentence, with a safe default you can accept by pressing Enter.
 
 ```
